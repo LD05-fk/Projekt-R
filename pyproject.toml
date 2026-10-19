@@ -1,0 +1,48 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "yamb-env"
+version = "0.1.0"
+description = "Brzo okružje za igru Yamb (hrvatska verzija) za učenje agenata"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "maturin>=1.9,<2",
+    "pytest>=8.4",
+    "ruff>=0.14",
+    "mypy>=1.18",
+]
+
+[tool.maturin]
+manifest-path = "crates/yamb-py/Cargo.toml"
+python-source = "python"
+module-name = "yamb_env._core"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+
+[tool.ruff]
+line-length = 100
+src = ["python", "tests/python"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+files = ["python/yamb_env"]
+
+[tool.uv]
+# uv ponovno gradi Rust modul samo kad se promijeni Rust kod ili konfiguracija
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "rust-toolchain.toml" },
+    { file = "crates/**/Cargo.toml" },
+    { file = "crates/**/*.rs" },
+]

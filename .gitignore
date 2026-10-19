@@ -1,0 +1,14 @@
+/target/
+/.venv/
+/results/
+/build/
+__pycache__/
+*.so
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+lcov.info
+/.idea/

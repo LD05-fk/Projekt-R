@@ -1,0 +1,5 @@
+[package]
+name = "yamb-core"
+description = "Pravila igre Yamb (hrvatska verzija, 5 kockica, 4 stupca)"
+version.workspace = true
+edition.workspace = true
