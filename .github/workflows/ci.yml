@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # verziju i komponente čita iz rust-toolchain.toml; uključuje cache
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      # yamb-py (PyO3, abi3-py313) se pri buildu povezuje s Pythonom >= 3.13
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      # Python 3.13 iz .python-version
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy
+      - run: uv run pytest
