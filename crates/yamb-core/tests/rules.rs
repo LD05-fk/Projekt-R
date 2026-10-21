@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 
 use proptest::prelude::*;
 
+use yamb_core::scoring::score;
 use yamb_core::testing::state_from;
 use yamb_core::{Action, ActionKind, Column, Config, Error, GameState, Row, StepOutcome};
 
@@ -433,24 +434,51 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1_000))]
 
-    /// Nasumična partija kroz `step`: svaki izbor bira jednu od trenutno dopuštenih akcija.
-    /// Nakon svakog koraka maska mora biti jednaka referentnoj.
+    /// Nasumična partija kroz `step` do kraja (↓, ↑ i slobodna pune): izbori se koriste u krug
+    /// i svaki bira jednu od trenutno dopuštenih akcija. Nakon svakog koraka provjerava se
+    /// učinak akcije i da je maska jednaka referentnoj.
     #[test]
     fn nasumicna_igra_maska_nakon_svakog_koraka(
         seed in any::<u64>(),
-        izbori in prop::collection::vec(any::<usize>(), 0..300),
+        izbori in prop::collection::vec(any::<usize>(), 1..300),
     ) {
         let mut s = GameState::new(seed, Config::default());
-        for (korak, izbor) in izbori.into_iter().enumerate() {
+        // najviše 3 koraka po upisu × 42 upisa = 126; granica štiti od beskonačne petlje
+        for korak in 0..200 {
             let m = s.legal_mask();
             let dopusteno: Vec<usize> = (0..N).filter(|&i| m[i]).collect();
             if dopusteno.is_empty() {
                 // ↓, ↑ i slobodna su puni; dalje ide najava (CORE-04)
                 break;
             }
-            let a = dopusteno[izbor % dopusteno.len()];
+            let a = dopusteno[izbori[korak % izbori.len()] % dopusteno.len()];
+            let kontekst = format!("korak {korak}: {}", oznaka(a));
+            let prije = s.clone();
             let out = s.step(Action(a as u8));
-            prop_assert!(out.is_ok(), "korak {korak}: {} vratio {out:?}", oznaka(a));
+            prop_assert!(out.is_ok(), "{kontekst} vratio {out:?}");
+            let out = out.unwrap();
+
+            match Action::decode(a as u8).unwrap() {
+                ActionKind::Reroll { .. } => {
+                    prop_assert_eq!(s.roll(), prije.roll() + 1, "{}", kontekst);
+                    prop_assert_eq!(s.board(), prije.board(), "{}", kontekst);
+                    prop_assert_eq!(out.written, None, "{}", kontekst);
+                }
+                ActionKind::Write { col, row } => {
+                    let (c, r) = (col as usize, row as usize);
+                    let v = score(row, &prije.dice_view());
+                    // upisano je točno ciljno polje, i to bodovima kockica prije upisa
+                    let mut ploca = *prije.board();
+                    prop_assert_eq!(ploca[c][r], -1, "{}", kontekst);
+                    ploca[c][r] = v;
+                    prop_assert_eq!(s.board(), &ploca, "{}", kontekst);
+                    prop_assert_eq!(s.filled(), prije.filled() + 1, "{}", kontekst);
+                    prop_assert_eq!(out.written, Some((col, row, v)), "{}", kontekst);
+                    prop_assert_eq!(out.reward, v as i32, "{}", kontekst);
+                    prop_assert_eq!(s.roll(), 1, "{}", kontekst);
+                }
+                ActionKind::Announce { .. } => unreachable!("indeksi 88–101 nisu u N"),
+            }
 
             let ocekivano = referentna_maska(s.board(), s.roll());
             if let Some(r) = razlika(&s.legal_mask()[..N], &ocekivano) {
@@ -463,5 +491,6 @@ proptest! {
                 );
             }
         }
+        prop_assert_eq!(s.filled(), 42, "partija nije došla do kraja\nploča:\n{}", ispis_ploce(s.board()));
     }
 }
