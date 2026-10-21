@@ -5,23 +5,29 @@ use crate::types::{N_ACTIONS, N_ROWS};
 
 pub(crate) fn legal_mask(state: &GameState) -> [bool; N_ACTIONS] {
     let mut mask = [false; N_ACTIONS];
+    // P6, P8 ponovno bacanje nepraznog podskupa, najviše 3 bacanja
     if state.roll < 3 {
         mask[1..=31].fill(true);
     }
 
+    // P18 nakon najave smije se upisati samo najavljeno polje
     if state.announced.is_some() {
         return mask;
     }
 
     let board = &state.board;
 
+    // P11 ↓ prvo prazno polje odozgo
     if let Some(r) = board[0].iter().position(|&v| v == -1) {
         mask[32 + r] = true;
     }
+    // P12 ↑ prvo prazno polje odozdo
     if let Some(r) = board[1].iter().rposition(|&v| v == -1) {
         mask[32 + 14 + r] = true;
     }
 
+    // P13 slobodna: bilo koje prazno polje
+    // P14 najava (74–87) i ANNOUNCE (88–101) ostaju false do CORE-04
     for r in 0..N_ROWS {
         if board[2][r] == -1 {
             mask[32 + 2 * 14 + r] = true;
