@@ -70,3 +70,45 @@ impl GameState {
         self.seed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nova_partija() {
+        let s = GameState::new(42, Config::default());
+
+        assert_eq!(s.roll(), 1);
+        assert_eq!(s.filled(), 0);
+        assert_eq!(s.announced(), None);
+        assert!(!s.is_over());
+        assert_eq!(s.seed(), 42);
+        assert_eq!(s.board(), &[[-1; 14]; 4]);
+        for d in s.dice_view() {
+            assert!((1..=6).contains(&d));
+        }
+    }
+
+    #[test]
+    fn isti_seed_iste_kockice() {
+        let a = GameState::new(7, Config::default());
+        let b = GameState::new(7, Config::default());
+
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn sort_dice_samo_slaze_kockice() {
+        let slozeno = GameState::new(7, Config::default());
+        let neslozeno = GameState::new(
+            7,
+            Config {
+                sort_dice: false,
+                ..Config::default()
+            },
+        );
+
+        assert_eq!(slozeno.dice_view(), dice::sorted(neslozeno.dice_view()));
+    }
+}

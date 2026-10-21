@@ -8,3 +8,9 @@ edition.workspace = true
 rand = "0.10"
 rand_pcg = "0.10"
 thiserror = "2.0.21"
+
+[features]
+test-utils = []
+
+[dev-dependencies]
+yamb-core = { path = ".", features = ["test-utils"] }
