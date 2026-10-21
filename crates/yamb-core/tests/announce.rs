@@ -499,18 +499,23 @@ fn primjeri_l() -> [PrimjerL; 4] {
     ]
 }
 
+/// Ploča na kojoj su popunjena (0) zadana polja, a ostala su prazna
+fn ploca_s_popunjenim(popunjeno: &[(usize, RangeInclusive<usize>)]) -> [[i16; 14]; 4] {
+    let mut board = [[-1; 14]; 4];
+    for (col, rows) in popunjeno {
+        board[*col][rows.clone()].fill(0);
+    }
+    board
+}
+
 /// Primjeri L7–L10: dopuštene akcije za zadanu ploču, bacanje i najavu
 #[test]
 fn primjeri_iz_pravila_najava() {
     for p in primjeri_l() {
-        let mut board = [[-1; 14]; 4];
-        for (col, rows) in p.popunjeno {
-            board[*col][rows.clone()].fill(0);
-        }
         let s = state_from(
             1,
             Config::default(),
-            board,
+            ploca_s_popunjenim(p.popunjeno),
             BILO_KOJE_KOCKICE,
             p.roll,
             p.najava,
@@ -519,6 +524,130 @@ fn primjeri_iz_pravila_najava() {
             &s,
             &p.dopusteno,
             &format!("{} (dokumentacija/01-pravila.md §8)", p.id),
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stupac „Dopuštene najave” za primjere L1–L6, L11 i L12 iz dokumentacija/01-pravila.md §8
+// (upise za te primjere, indekse 0–87, provjerava `primjeri_iz_pravila` u tests/rules.rs)
+// ---------------------------------------------------------------------------
+
+struct PrimjerNajave {
+    id: &'static str,
+    /// Popunjena polja: (stupac, raspon redaka); ostala su prazna
+    popunjeno: &'static [(usize, RangeInclusive<usize>)],
+    roll: u8,
+    /// Retci koje se smije najaviti
+    najave: Vec<Row>,
+}
+
+fn primjeri_najave() -> [PrimjerNajave; 8] {
+    let sve = Row::ALL.to_vec();
+    let nijedna = Vec::new();
+    [
+        // početak partije → sva polja najave
+        PrimjerNajave {
+            id: "L1",
+            popunjeno: &[],
+            roll: 1,
+            najave: sve.clone(),
+        },
+        // ↓: popunjeni 1–4 → sva polja najave
+        PrimjerNajave {
+            id: "L2",
+            popunjeno: &[(DOLJE, 0..=3)],
+            roll: 1,
+            najave: sve.clone(),
+        },
+        // ↑: popunjeni yamb i poker, 2. bacanje → nema najave (P16)
+        PrimjerNajave {
+            id: "L3",
+            popunjeno: &[(GORE, 12..=13)],
+            roll: 2,
+            najave: nijedna.clone(),
+        },
+        // ↓ i ↑ puni, 3. bacanje → nema najave (P16)
+        PrimjerNajave {
+            id: "L4",
+            popunjeno: &[(DOLJE, 0..=13), (GORE, 0..=13)],
+            roll: 3,
+            najave: nijedna.clone(),
+        },
+        // slobodna: popunjeni 1, tris, yamb → sva polja najave
+        PrimjerNajave {
+            id: "L5",
+            popunjeno: &[(SLOBODNA, 0..=0), (SLOBODNA, 9..=9), (SLOBODNA, 13..=13)],
+            roll: 1,
+            najave: sve.clone(),
+        },
+        // najava: popunjena skala → sva polja najave osim skale (P17)
+        PrimjerNajave {
+            id: "L6",
+            popunjeno: &[(NAJAVA, 10..=10)],
+            roll: 1,
+            najave: sve
+                .iter()
+                .copied()
+                .filter(|&r| r != Row::Straight)
+                .collect(),
+        },
+        // ostalo samo polje 1 u ↑, 2. bacanje → najava je puna
+        PrimjerNajave {
+            id: "L11",
+            popunjeno: &[
+                (DOLJE, 0..=13),
+                (GORE, 1..=13),
+                (SLOBODNA, 0..=13),
+                (NAJAVA, 0..=13),
+            ],
+            roll: 2,
+            najave: nijedna.clone(),
+        },
+        // ostali ↓ yamb i slobodni max, 1. bacanje → najava je puna
+        PrimjerNajave {
+            id: "L12",
+            popunjeno: &[
+                (DOLJE, 0..=12),
+                (GORE, 0..=13),
+                (SLOBODNA, 0..=5),
+                (SLOBODNA, 7..=13),
+                (NAJAVA, 0..=13),
+            ],
+            roll: 1,
+            najave: nijedna,
+        },
+    ]
+}
+
+/// Primjeri L1–L6, L11, L12: dopuštene najave (indeksi 88–101) za zadanu ploču i bacanje
+#[test]
+fn primjeri_iz_pravila_dopustene_najave() {
+    for p in primjeri_najave() {
+        let s = state_from(
+            1,
+            Config::default(),
+            ploca_s_popunjenim(p.popunjeno),
+            BILO_KOJE_KOCKICE,
+            p.roll,
+            None,
+        );
+
+        // indeksi 0–87 preuzimaju se iz same maske (njih provjerava tests/rules.rs),
+        // a na 88–101 očekuju se točno najave iz primjera
+        let mut ocekivano = s.legal_mask();
+        for row in Row::ALL {
+            let a = ActionKind::Announce { row }.encode();
+            ocekivano[a as usize] = p.najave.contains(&row);
+        }
+
+        provjeri_masku(
+            &s,
+            &ocekivano,
+            &format!(
+                "{} (dokumentacija/01-pravila.md §8, dopuštene najave)",
+                p.id
+            ),
         );
     }
 }
