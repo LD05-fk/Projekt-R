@@ -16,39 +16,40 @@ fn nesortirane() -> Config {
 
 #[test]
 fn pocetno_stanje() {
-    let s = GameState::new(42, Config::default());
-    assert_eq!(s.roll(), 1, "seed 42");
-    assert_eq!(s.filled(), 0, "seed 42");
-    assert_eq!(s.announced(), None, "seed 42");
-    assert!(!s.is_over(), "seed 42");
-    assert_eq!(s.seed(), 42, "seed 42");
-    assert_eq!(s.board(), &[[-1; 14]; 4], "seed 42");
+    let seed = 42;
+    let s = GameState::new(seed, Config::default());
+    assert_eq!(s.roll(), 1, "seed {seed}");
+    assert_eq!(s.filled(), 0, "seed {seed}");
+    assert_eq!(s.announced(), None, "seed {seed}");
+    assert!(!s.is_over(), "seed {seed}");
+    assert_eq!(s.seed(), seed, "seed {seed}");
+    assert_eq!(s.board(), &[[-1; 14]; 4], "seed {seed}");
 
     let kockice = s.dice_view();
     for d in kockice {
-        assert!((1..=6).contains(&d), "seed 42, kockica {d}");
+        assert!((1..=6).contains(&d), "seed {seed}, kockica {d}");
     }
-    assert!(kockice.is_sorted(), "seed 42, kockice {kockice:?}");
+    assert!(kockice.is_sorted(), "seed {seed}, kockice {kockice:?}");
 }
 
 #[test]
 fn isti_seed_iste_kockice() {
     let s1 = GameState::new(7, Config::default());
     let s2 = GameState::new(7, Config::default());
-    assert_eq!(s1.dice_view(), s2.dice_view(), "seed 7, sortirane");
+    assert_eq!(s1, s2, "seed 7, sortirane");
 
     let s1 = GameState::new(7, nesortirane());
     let s2 = GameState::new(7, nesortirane());
-    assert_eq!(s1.dice_view(), s2.dice_view(), "seed 7, nesortirane");
+    assert_eq!(s1, s2, "seed 7, nesortirane");
 }
 
 #[test]
 fn provjera_sortiranja() {
     for seed in 0..1000 {
         let sortirane = GameState::new(seed, Config::default()).dice_view();
-        let mut nesortirane = GameState::new(seed, nesortirane()).dice_view();
-        nesortirane.sort();
-        assert_eq!(nesortirane, sortirane, "seed {seed}");
+        let mut iz_nesortiranih = GameState::new(seed, nesortirane()).dice_view();
+        iz_nesortiranih.sort();
+        assert_eq!(iz_nesortiranih, sortirane, "seed {seed}");
     }
 }
 
@@ -67,7 +68,7 @@ fn prva_bacanja_razlicita() {
 
 #[test]
 fn testni_vektori_seedova() {
-    // isti vektori provjeravaju Python yamb_env.seeding.game_seed
+    // isti vektori kasnije provjeravaju i Python yamb_env.seeding.game_seed
     assert_eq!(splitmix64(0), 0xE220A8397B1DCDAF, "splitmix64(0)");
     assert_eq!(
         game_seed(20261019, 0),
