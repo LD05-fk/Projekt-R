@@ -20,15 +20,18 @@ pub struct ColumnTotals {
 /// Zbrojevi stupca; `-1` je prazno polje i ne broji se.
 pub fn column_totals(col: &[i16; 14]) -> ColumnTotals {
     let mut ct = ColumnTotals::default();
+    // P34 gornji zbroj
     for &v in &col[0..6] {
         if v != -1 {
             ct.upper += v as i32;
         }
     }
+    // P35 bonus
     if ct.upper >= 60 {
         ct.bonus = 30;
     }
 
+    // P36 srednji dio
     let jedinice = col[0];
     let max = col[6];
     let min = col[7];
@@ -40,12 +43,14 @@ pub fn column_totals(col: &[i16; 14]) -> ColumnTotals {
         }
     }
 
+    // P37 donji zbroj
     for &v in &col[8..14] {
         if v != -1 {
             ct.lower += v as i32;
         }
     }
 
+    // P38 zbroj stupca
     ct.total = ct.upper + ct.bonus + ct.middle + ct.lower;
 
     ct
@@ -70,11 +75,14 @@ pub fn score(row: Row, dice: &[u8; 5]) -> i16 {
         || row == Row::Fives
         || row == Row::Sixes
     {
+        // P23 1-6
         let v = row as usize + 1;
         v as i16 * counts[v] as i16
     } else if row == Row::Max || row == Row::Min {
+        // P24, P25 maksimum i minimum
         zbroj as i16
     } else if row == Row::TwoPairs {
+        // P26, P32, P33 dva para
         let mut a = 0;
         let mut b = 0;
 
@@ -94,6 +102,7 @@ pub fn score(row: Row, dice: &[u8; 5]) -> i16 {
             0
         }
     } else if row == Row::Trips {
+        // P27, P33 tris
         for v in (1..=6).rev() {
             if counts[v] >= 3 {
                 return 3 * v as i16 + 20;
@@ -101,6 +110,7 @@ pub fn score(row: Row, dice: &[u8; 5]) -> i16 {
         }
         0
     } else if row == Row::Straight {
+        // P28 skala
         if counts[1..=5] == [1, 1, 1, 1, 1] {
             45
         } else if counts[2..=6] == [1, 1, 1, 1, 1] {
@@ -109,6 +119,7 @@ pub fn score(row: Row, dice: &[u8; 5]) -> i16 {
             0
         }
     } else if row == Row::Full {
+        // P29, P33 full
         let mut a = 0;
         let mut b = 0;
 
@@ -130,6 +141,7 @@ pub fn score(row: Row, dice: &[u8; 5]) -> i16 {
         }
         3 * a as i16 + 2 * b as i16 + 40
     } else if row == Row::Poker {
+        // P30, P33 poker
         let mut a = 0;
         for v in (1..=6).rev() {
             if counts[v] >= 4 {
@@ -141,6 +153,7 @@ pub fn score(row: Row, dice: &[u8; 5]) -> i16 {
         }
         4 * a as i16 + 50
     } else if row == Row::Yamb {
+        // P31 yamb
         let mut a = 0;
         for v in (1..=6).rev() {
             if counts[v] == 5 {
