@@ -3,6 +3,9 @@
 use crate::state::GameState;
 use crate::types::{Config, Row};
 
+/// Najveći bodovi po retku, za integracijske testove (`tests/scoring.rs`).
+pub const MAX_SCORE: [i16; 14] = crate::scoring::MAX_SCORE;
+
 pub fn state_from(
     seed: u64,
     config: Config,
