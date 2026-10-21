@@ -5,6 +5,7 @@ pub mod rng;
 mod state;
 pub mod types;
 
+pub mod scoring;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod testing;
 
