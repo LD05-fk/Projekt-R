@@ -2,9 +2,9 @@
 
 use rand_pcg::Pcg64Mcg;
 
-use crate::dice;
 use crate::rng::new_rng;
 use crate::types::{Config, Row};
+use crate::{Action, ActionKind, Error, N_ACTIONS, StepOutcome, dice, rules, scoring};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameState {
@@ -36,6 +36,53 @@ impl GameState {
         };
         dice::roll_all(&mut state.dice, &mut state.rng);
         state
+    }
+
+    pub fn legal_mask(&self) -> [bool; N_ACTIONS] {
+        rules::legal_mask(self)
+    }
+
+    pub fn step(&mut self, action: Action) -> Result<StepOutcome, Error> {
+        if action.0 > 101 {
+            return Err(Error::InvalidAction(action.0));
+        }
+        if self.is_over() {
+            return Err(Error::GameOver);
+        }
+        if !self.legal_mask()[action.0 as usize] {
+            return Err(Error::IllegalAction(action.0));
+        }
+
+        let kind = Action::decode(action.0).expect("akcija je provjerena");
+
+        match kind {
+            ActionKind::Reroll { mask } => {
+                dice::reroll(&mut self.dice, mask, &mut self.rng);
+                self.roll += 1;
+                Ok(StepOutcome {
+                    reward: 0,
+                    done: false,
+                    written: None,
+                })
+            }
+
+            ActionKind::Write { col, row } => {
+                let s = scoring::score(row, &self.dice);
+                self.board[col as usize][row as usize] = s;
+                self.filled += 1;
+
+                self.roll = 1;
+                self.announced = None;
+                dice::roll_all(&mut self.dice, &mut self.rng);
+                Ok(StepOutcome {
+                    reward: s as i32,
+                    done: false,
+                    written: Some((col, row, s)),
+                })
+            }
+
+            ActionKind::Announce { .. } => unreachable!(),
+        }
     }
 
     pub fn dice_view(&self) -> [u8; 5] {
@@ -74,6 +121,8 @@ impl GameState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::state_from;
+    use crate::types::Column;
 
     #[test]
     fn nova_partija() {
@@ -110,5 +159,100 @@ mod tests {
         );
 
         assert_eq!(slozeno.dice_view(), dice::sorted(neslozeno.dice_view()));
+    }
+
+    #[test]
+    fn greska_ne_mijenja_stanje() {
+        let mut s = GameState::new(42, Config::default());
+
+        for a in [0, 33, 74, 102] {
+            let before = s.clone();
+            assert!(s.step(Action(a)).is_err(), "akcija {a}");
+            assert_eq!(s, before, "akcija {a}");
+        }
+    }
+
+    #[test]
+    fn vrste_gresaka() {
+        let mut s = GameState::new(42, Config::default());
+        assert_eq!(s.step(Action(102)), Err(Error::InvalidAction(102)));
+        assert_eq!(s.step(Action(0)), Err(Error::IllegalAction(0)));
+        assert_eq!(s.step(Action(88)), Err(Error::IllegalAction(88)));
+
+        let mut gotovo = state_from(42, Config::default(), [[0; 14]; 4], [1; 5], 1, None);
+        assert!(gotovo.is_over());
+        assert_eq!(gotovo.step(Action(1)), Err(Error::GameOver));
+        // provjera raspona je prije provjere kraja partije
+        assert_eq!(gotovo.step(Action(102)), Err(Error::InvalidAction(102)));
+    }
+
+    #[test]
+    fn reroll_baca_odabrane_i_povecava_roll() {
+        let mut s = state_from(
+            42,
+            Config::default(),
+            [[-1; 14]; 4],
+            [1, 2, 3, 4, 5],
+            1,
+            None,
+        );
+
+        let out = s.step(Action(0b00001)).unwrap();
+
+        assert_eq!(
+            out,
+            StepOutcome {
+                reward: 0,
+                done: false,
+                written: None,
+            }
+        );
+        assert_eq!(s.roll(), 2);
+        assert_eq!(s.dice[1..], [2, 3, 4, 5]);
+        assert_eq!(s.filled(), 0);
+    }
+
+    #[test]
+    fn nakon_treceg_bacanja_nema_rerolla() {
+        let mut s = GameState::new(42, Config::default());
+        s.step(Action(31)).unwrap();
+        s.step(Action(31)).unwrap();
+
+        assert_eq!(s.roll(), 3);
+        assert_eq!(s.step(Action(31)), Err(Error::IllegalAction(31)));
+    }
+
+    #[test]
+    fn write_upisuje_i_pocinje_novi_potez() {
+        let mut s = state_from(42, Config::default(), [[-1; 14]; 4], [5; 5], 2, None);
+        // slobodni stupac, petice: 32 + 2·14 + 4
+        let out = s.step(Action(64)).unwrap();
+
+        assert_eq!(
+            out,
+            StepOutcome {
+                reward: 25,
+                done: false,
+                written: Some((Column::Free, Row::Fives, 25)),
+            }
+        );
+        assert_eq!(s.board()[2][4], 25);
+        assert_eq!(s.filled(), 1);
+        assert_eq!(s.roll(), 1);
+        assert_eq!(s.announced(), None);
+        assert!(!s.legal_mask()[64]);
+    }
+
+    #[test]
+    fn write_trosi_generator_za_novo_bacanje() {
+        let mut s = state_from(42, Config::default(), [[-1; 14]; 4], [5; 5], 1, None);
+        let mut rng = s.rng.clone();
+        let mut ocekivano = [0; 5];
+        dice::roll_all(&mut ocekivano, &mut rng);
+
+        s.step(Action(64)).unwrap();
+
+        assert_eq!(s.dice, ocekivano);
+        assert_eq!(s.rng, rng);
     }
 }
