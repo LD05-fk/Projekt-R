@@ -1,7 +1,8 @@
 //! Integracijski testovi CORE-03: maska dopuštenih poteza, redoslijed ↓/↑ i nedopuštene akcije.
 //! Igraju stvarne nizove akcija kroz `step`, provjeravaju primjere iz `01-pravila.md` §8 i
 //! uspoređuju masku s referentnom implementacijom napisanom drugim algoritmom.
-//! Najava (indeksi 74–101) dolazi u CORE-04, pa se ovdje gledaju samo indeksi 0–87.
+//! Najavu (indeksi 74–101) provjerava CORE-04-TEST, pa se ovdje gledaju samo indeksi 0–87;
+//! od najave se ovdje vidi samo prisilna najava, koja zabranjuje REROLL.
 
 use std::ops::RangeInclusive;
 
@@ -99,11 +100,13 @@ fn provjeri_masku(s: &GameState, ocekivano: &[bool; N], kontekst: &str) {
 
 /// Referentna maska 0–87, namjerno drugačija od `rules.rs`: svako polje se gleda zasebno
 /// (↓ dopušteno ako su svi retci iznad popunjeni, ↑ ako su svi retci ispod popunjeni).
+/// Stanje je uvijek bez najave, pa je prisilna najava kad su ↓, ↑ i slobodna puni.
 fn referentna_maska(board: &[[i16; 14]; 4], roll: u8) -> [bool; N] {
+    let prisilna = (0..3).all(|c| board[c].iter().all(|&v| v != -1));
     let mut m = [false; N];
     for (a, dopusteno) in m.iter_mut().enumerate() {
         *dopusteno = match Action::decode(a as u8).unwrap() {
-            ActionKind::Reroll { mask } => mask != 0 && roll < 3,
+            ActionKind::Reroll { mask } => mask != 0 && roll < 3 && !prisilna,
             ActionKind::Write { col, row } => {
                 let stupac = &board[col as usize];
                 let r = row as usize;

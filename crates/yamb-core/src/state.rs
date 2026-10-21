@@ -81,7 +81,14 @@ impl GameState {
                 })
             }
 
-            ActionKind::Announce { .. } => unreachable!(),
+            ActionKind::Announce { row } => {
+                self.announced = Some(row);
+                Ok(StepOutcome {
+                    reward: 0,
+                    done: false,
+                    written: None,
+                })
+            }
         }
     }
 
@@ -177,7 +184,8 @@ mod tests {
         let mut s = GameState::new(42, Config::default());
         assert_eq!(s.step(Action(102)), Err(Error::InvalidAction(102)));
         assert_eq!(s.step(Action(0)), Err(Error::IllegalAction(0)));
-        assert_eq!(s.step(Action(88)), Err(Error::IllegalAction(88)));
+        // upis u najavu bez najave
+        assert_eq!(s.step(Action(74)), Err(Error::IllegalAction(74)));
 
         let mut gotovo = state_from(42, Config::default(), [[0; 14]; 4], [1; 5], 1, None);
         assert!(gotovo.is_over());
@@ -254,5 +262,93 @@ mod tests {
 
         assert_eq!(s.dice, ocekivano);
         assert_eq!(s.rng, rng);
+    }
+
+    #[test]
+    fn announce_mijenja_samo_announced() {
+        let mut s = GameState::new(42, Config::default());
+        let prije = s.clone();
+
+        // 88 + tris
+        let out = s.step(Action(97)).unwrap();
+
+        assert_eq!(
+            out,
+            StepOutcome {
+                reward: 0,
+                done: false,
+                written: None,
+            }
+        );
+        // kockice, roll, ploča i generator isti kao u klonu, razlikuje se samo najava
+        let mut ocekivano = prije;
+        ocekivano.announced = Some(Row::Trips);
+        assert_eq!(s, ocekivano);
+    }
+
+    #[test]
+    fn nedopustene_najave() {
+        // druga najava u istom potezu
+        let mut s = GameState::new(42, Config::default());
+        s.step(Action(97)).unwrap();
+        let prije = s.clone();
+        assert_eq!(s.step(Action(88)), Err(Error::IllegalAction(88)));
+        assert_eq!(s, prije);
+
+        // najava nakon 2. bacanja
+        let mut s = GameState::new(42, Config::default());
+        s.step(Action(31)).unwrap();
+        assert_eq!(s.step(Action(88)), Err(Error::IllegalAction(88)));
+
+        // najava popunjenog polja
+        let mut board = [[-1; 14]; 4];
+        board[3][Row::Ones as usize] = 3;
+        let mut s = state_from(42, Config::default(), board, [1; 5], 1, None);
+        assert_eq!(s.step(Action(88)), Err(Error::IllegalAction(88)));
+    }
+
+    #[test]
+    fn najava_reroll_i_upis_najavljenog() {
+        let mut s = state_from(
+            42,
+            Config::default(),
+            [[-1; 14]; 4],
+            [5, 5, 5, 2, 1],
+            1,
+            None,
+        );
+
+        s.step(Action(97)).unwrap();
+        s.step(Action(0b11000)).unwrap();
+        assert_eq!(s.roll(), 2);
+        assert_eq!(s.announced(), Some(Row::Trips));
+
+        // tri petice ostaju: 3·5 + 20 = 35
+        let out = s.step(Action(83)).unwrap();
+
+        assert_eq!(out.reward, 35);
+        assert_eq!(out.written, Some((Column::Announce, Row::Trips, 35)));
+        assert_eq!(s.board()[3][Row::Trips as usize], 35);
+        assert_eq!(s.roll(), 1);
+        assert_eq!(s.announced(), None);
+    }
+
+    #[test]
+    fn neispunjena_najava_upisuje_0() {
+        // P19: najavljen yamb, a kockice nisu yamb
+        let mut s = state_from(
+            42,
+            Config::default(),
+            [[-1; 14]; 4],
+            [1, 2, 3, 4, 6],
+            1,
+            Some(Row::Yamb),
+        );
+
+        let out = s.step(Action(87)).unwrap();
+
+        assert_eq!(out.reward, 0);
+        assert_eq!(out.written, Some((Column::Announce, Row::Yamb, 0)));
+        assert_eq!(s.announced(), None);
     }
 }
