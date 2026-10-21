@@ -9,7 +9,6 @@ pub(crate) fn roll_all(dice: &mut [u8; 5], rng: &mut Pcg64Mcg) {
     }
 }
 
-#[allow(dead_code)]
 pub(crate) fn reroll(dice: &mut [u8; 5], positions: u8, rng: &mut Pcg64Mcg) {
     for (i, d) in dice.iter_mut().enumerate() {
         if positions >> i & 1 == 1 {
