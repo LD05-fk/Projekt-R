@@ -19,6 +19,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # pokrivenost linija yamb-core mora biti >= 95 %
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - run: cargo llvm-cov --package yamb-core --fail-under-lines 95
 
   python:
     runs-on: ubuntu-latest

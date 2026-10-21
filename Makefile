@@ -8,6 +8,7 @@ dev:
 # Svi testovi: Rust + Python
 test:
 	cargo test --workspace
+	cargo llvm-cov --package yamb-core --fail-under-lines 95
 	uv run pytest
 
 # Format i lint bez mijenjanja datoteka
