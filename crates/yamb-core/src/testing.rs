@@ -17,6 +17,7 @@ pub fn state_from(
     let mut s = GameState::new(seed, config);
     s.board = board;
     s.dice = dice;
+    s.slozi_ako_treba();
     s.roll = roll;
     s.announced = announced;
     let mut filled = 0;
@@ -46,9 +47,10 @@ pub fn state_from(
     s
 }
 
-/// Postavi kockice
+/// Postavi kockice (složene ako je `sort_dice` uključen, kao i nakon svakog bacanja)
 pub fn set_dice(state: &mut GameState, dice: [u8; 5]) {
     state.dice = dice;
+    state.slozi_ako_treba();
 }
 
 #[cfg(test)]
