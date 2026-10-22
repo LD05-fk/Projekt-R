@@ -5,7 +5,10 @@ use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use yamb_core::{Action, Config, GameState, RewardMode, Row, scoring};
+use yamb_core::{
+    Action, Config, FLAT_OBS_DIM, GameState, N_CELLS, N_COLS, N_DICE, N_ROWS, ObsDictMut,
+    RewardMode, Row, scoring,
+};
 
 /// Napravi instancu klase `ime_klase` iz `yamb_env.errors` kao `PyErr`.
 fn python_greska(py: Python<'_>, ime_klase: &str, poruka: String) -> PyErr {
@@ -118,17 +121,38 @@ impl Game {
             .into_pyarray(py)
     }
 
-    /// Opažanje kao rječnik NumPy polja; zasad složeno iz getera.
+    /// Opažanje kao rječnik NumPy polja, preko `write_obs_dict`; svaki poziv
+    /// vraća nove kopije, pa izmjena opažanja ne dira stanje igre.
     fn obs_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let announced = self.stanje.announced().map_or(-1, |r| r as i8);
+        let mut board = [0i16; N_CELLS];
+        let mut dice = [0u8; N_DICE];
+        let (mut roll, mut announced, mut turn) = (0i8, 0i8, 0i16);
+        self.stanje.write_obs_dict(ObsDictMut {
+            board: &mut board,
+            dice: &mut dice,
+            roll: &mut roll,
+            announced: &mut announced,
+            turn: &mut turn,
+        });
+
+        let board = Array2::from_shape_vec((N_COLS, N_ROWS), board.to_vec())
+            .expect("ploča ima točno 4 * 14 polja");
 
         let d = PyDict::new(py);
-        d.set_item("board", self.board(py))?;
-        d.set_item("dice", PyArray1::from_slice(py, &self.stanje.dice_view()))?;
-        d.set_item("roll", arr0(self.stanje.roll() as i8).into_pyarray(py))?;
+        d.set_item("board", board.into_pyarray(py))?;
+        d.set_item("dice", PyArray1::from_slice(py, &dice))?;
+        d.set_item("roll", arr0(roll).into_pyarray(py))?;
         d.set_item("announced", arr0(announced).into_pyarray(py))?;
-        d.set_item("turn", arr0(self.stanje.filled() as i16).into_pyarray(py))?;
+        d.set_item("turn", arr0(turn).into_pyarray(py))?;
         Ok(d)
+    }
+
+    /// Opažanje kao `float32[164]` (raspored: data-model.md §Opažanje), preko
+    /// `write_obs_flat`; svaki poziv vraća novo polje.
+    fn obs_flat<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f32>> {
+        let mut v: Vec<f32> = vec![0.0; FLAT_OBS_DIM];
+        self.stanje.write_obs_flat(&mut v);
+        v.into_pyarray(py)
     }
 }
 

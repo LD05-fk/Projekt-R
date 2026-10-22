@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from yamb_env import _core, errors
+from yamb_env import _core, actions, constants, errors
 from yamb_env.seeding import game_seed
 
 MAX_U64 = 2**64 - 1
@@ -111,6 +111,182 @@ def test_obs_dict_dtypes() -> None:
         "announced": (np.dtype(np.int8), ()),
         "turn": (np.dtype(np.int16), ()),
     }
+
+
+# --- obs_flat i obs_dict prema ručno izračunatim vrijednostima ---
+
+# najveći bodovi po retku i najveći gornji zbroj, za normalizaciju u obs_flat
+MAX_SCORE = (5, 10, 15, 20, 25, 30, 30, 30, 32, 38, 50, 68, 74, 90)
+MAX_UPPER = 105
+
+# početci blokova ravnog opažanja (api/env.md §Prostori)
+FILLED, SCORES, DICE, ROLL, ANNOUNCED, NO_ANNOUNCE, UPPER = 0, 56, 112, 142, 145, 159, 160
+
+
+def ocekivani_flat(
+    board: dict[tuple[int, int], int], dice: list[int], roll: int, announced: int
+) -> np.ndarray:
+    """Ravno opažanje složeno ručno; `board` sadrži samo popunjena polja."""
+    v = np.zeros(constants.FLAT_OBS_DIM, dtype=np.float32)
+    for (c, r), bodovi in board.items():
+        v[FILLED + c * 14 + r] = 1.0
+        v[SCORES + c * 14 + r] = bodovi / MAX_SCORE[r]
+    for i, d in enumerate(dice):
+        v[DICE + i * 6 + d - 1] = 1.0
+    v[ROLL + roll - 1] = 1.0
+    if announced >= 0:
+        v[ANNOUNCED + announced] = 1.0
+    else:
+        v[NO_ANNOUNCE] = 1.0
+    for c in range(4):
+        gornji = sum(b for (cc, r), b in board.items() if cc == c and r <= 5)
+        v[UPPER + c] = gornji / MAX_UPPER
+    return v
+
+
+def ocekivana_ploca(board: dict[tuple[int, int], int]) -> np.ndarray:
+    ploca = np.full((4, 14), -1, dtype=np.int16)
+    for (c, r), bodovi in board.items():
+        ploca[c, r] = bodovi
+    return ploca
+
+
+def provjeri_opazanje(
+    g: _core.Game, board: dict[tuple[int, int], int], roll: int, announced: int
+) -> None:
+    obs = g.obs_dict()
+    dice = [int(d) for d in obs["dice"]]
+    assert all(1 <= d <= 6 for d in dice)
+    assert dice == sorted(dice)  # sort_dice=True
+
+    np.testing.assert_array_equal(obs["board"], ocekivana_ploca(board))
+    assert int(obs["roll"]) == roll
+    assert int(obs["announced"]) == announced
+    assert int(obs["turn"]) == len(board)
+
+    flat = g.obs_flat()
+    assert flat.dtype == np.float32
+    assert flat.shape == (constants.FLAT_OBS_DIM,)
+    np.testing.assert_array_equal(flat, ocekivani_flat(board, dice, roll, announced))
+
+
+def kockice(g: _core.Game) -> list[int]:
+    return [int(d) for d in g.obs_dict()["dice"]]
+
+
+def odigraj(g: _core.Game, a: int) -> None:
+    assert g.legal_mask()[a], f"akcija {a} nije dopuštena"
+    g.step(a)
+
+
+@pytest.mark.parametrize("seed", [0, 42, MAX_U64])
+def test_obs_pocetno_stanje(seed: int) -> None:
+    g = nova_igra(seed)
+    provjeri_opazanje(g, {}, roll=1, announced=-1)
+
+    flat = g.obs_flat()
+    assert not flat[FILLED:DICE].any()
+    np.testing.assert_array_equal(flat[ROLL:ANNOUNCED], [1, 0, 0])
+    assert not flat[ANNOUNCED:NO_ANNOUNCE].any()
+    assert flat[NO_ANNOUNCE] == 1
+    assert not flat[UPPER:].any()
+    jedan_hot = flat[DICE:ROLL].reshape(5, 6)
+    np.testing.assert_array_equal(jedan_hot.sum(axis=1), np.ones(5))
+    assert list(jedan_hot.argmax(axis=1) + 1) == kockice(g)
+
+
+@pytest.mark.parametrize("seed", [1, 42])
+def test_obs_nakon_bacanja(seed: int) -> None:
+    g = nova_igra(seed)
+    odigraj(g, actions.reroll(31))
+    provjeri_opazanje(g, {}, roll=2, announced=-1)
+    odigraj(g, actions.reroll(1))
+    provjeri_opazanje(g, {}, roll=3, announced=-1)
+
+
+@pytest.mark.parametrize("row", [0, 9, 13])
+def test_obs_nakon_najave(row: int) -> None:
+    g = nova_igra(5)
+    odigraj(g, actions.announce(row))
+    provjeri_opazanje(g, {}, roll=1, announced=row)
+    assert g.obs_flat()[NO_ANNOUNCE] == 0
+
+
+@pytest.mark.parametrize("seed", [3, 42, 2026])
+def test_obs_nakon_upisa(seed: int) -> None:
+    g = nova_igra(seed)
+    board: dict[tuple[int, int], int] = {}
+
+    d = kockice(g)
+    odigraj(g, actions.write(2, 5))  # šestice u slobodni
+    board[2, 5] = 6 * d.count(6)
+    provjeri_opazanje(g, board, roll=1, announced=-1)
+
+    d = kockice(g)
+    odigraj(g, actions.write(2, 0))  # jedinice u slobodni
+    board[2, 0] = d.count(1)
+    provjeri_opazanje(g, board, roll=1, announced=-1)
+
+    d = kockice(g)
+    odigraj(g, actions.write(2, 6))  # max u slobodni
+    board[2, 6] = sum(d)
+    provjeri_opazanje(g, board, roll=1, announced=-1)
+
+    d = kockice(g)
+    odigraj(g, actions.write(0, 0))  # jedinice u ↓
+    board[0, 0] = d.count(1)
+    provjeri_opazanje(g, board, roll=1, announced=-1)
+
+
+# --- izmjena vraćenog polja ne mijenja stanje igre ---
+
+
+def prepisi(polje: np.ndarray) -> None:
+    polje[...] = 1 if polje.dtype == np.bool_ else 7
+
+
+def snimka(g: _core.Game) -> dict[str, np.ndarray]:
+    s = {f"obs.{k}": v for k, v in g.obs_dict().items()}
+    s["obs_flat"] = g.obs_flat()
+    s["board"] = g.board()
+    s["legal_mask"] = g.legal_mask()
+    s["column_totals"] = g.column_totals()
+    return s
+
+
+@pytest.mark.parametrize("koraka", [0, 3, 20])
+def test_izmjena_vracenih_polja_ne_mijenja_stanje(koraka: int) -> None:
+    g = nova_igra(11)
+    for _ in range(koraka):
+        g.step(int(np.flatnonzero(g.legal_mask())[0]))
+
+    prije = snimka(g)
+    for polje in snimka(g).values():
+        prepisi(polje)
+
+    poslije = snimka(g)
+    assert poslije.keys() == prije.keys()
+    for kljuc, polje in prije.items():
+        assert poslije[kljuc].dtype == polje.dtype, kljuc
+        np.testing.assert_array_equal(poslije[kljuc], polje, err_msg=kljuc)
+
+
+def test_obs_svaki_poziv_vraca_novu_kopiju() -> None:
+    g = nova_igra()
+    a, b = g.obs_dict(), g.obs_dict()
+    for kljuc in a:
+        assert not np.shares_memory(a[kljuc], b[kljuc]), kljuc
+    assert not np.shares_memory(g.obs_flat(), g.obs_flat())
+
+
+def test_izmjena_opazanja_ne_mijenja_tijek_igre() -> None:
+    g, kontrola = nova_igra(9), nova_igra(9)
+    for _ in range(30):
+        prepisi(g.obs_dict()["dice"])
+        prepisi(g.obs_flat())
+        a = int(np.flatnonzero(kontrola.legal_mask())[-1])
+        assert g.step(a) == kontrola.step(a)
+        np.testing.assert_array_equal(g.obs_flat(), kontrola.obs_flat())
 
 
 # --- seedovi: vrijednosti izračunate s yamb_core::rng::game_seed ---
