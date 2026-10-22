@@ -9,6 +9,7 @@ description = "Brzo okružje za igru Yamb (hrvatska verzija) za učenje agenata"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "gymnasium>=1.4.0",
     "numpy>=2.5.4",
 ]
 
