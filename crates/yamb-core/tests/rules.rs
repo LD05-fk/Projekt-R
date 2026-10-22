@@ -477,7 +477,8 @@ proptest! {
                     prop_assert_eq!(s.board(), &ploca, "{}", kontekst);
                     prop_assert_eq!(s.filled(), prije.filled() + 1, "{}", kontekst);
                     prop_assert_eq!(out.written, Some((col, row, v)), "{}", kontekst);
-                    prop_assert_eq!(out.reward, v as i32, "{}", kontekst);
+                    // dense: nagrada je porast ukupnog rezultata (polje + bonus + srednji dio)
+                    prop_assert_eq!(out.reward, s.total() - prije.total(), "{}", kontekst);
                     prop_assert_eq!(s.roll(), 1, "{}", kontekst);
                 }
                 ActionKind::Announce { .. } => unreachable!("indeksi 88–101 nisu u N"),
