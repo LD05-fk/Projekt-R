@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{NAJVISE_KORAKA, opis_partije};
+use common::{NAJVISE_KORAKA, opis_partije, oznaka};
 use rand::SeedableRng;
 use rand_pcg::Pcg64Mcg;
 use rayon::prelude::*;
@@ -46,13 +46,21 @@ fn okvir(s: &GameState, step: u16, action: Option<u8>, reward: i32) -> Frame {
     }
 }
 
+/// Indeks partije, seed politike i `opis_partije` (seed, postavke, niz akcija), za poruke pada
+fn opis(i: u64, sort_dice: bool, akcije: &[u8]) -> String {
+    format!(
+        "partija {i}, seed politike {}\n{}",
+        game_seed(SEED_POLITIKE, i),
+        opis_partije(game_seed(SEED_PARTIJA, i), postavke(sort_dice), akcije)
+    )
+}
+
 /// Odigra partiju `i` politikom `random_action` (seed partije `game_seed(20261019, i)`,
 /// generator politike `game_seed(20261020, i)`, nagrada `Dense`) i vrati snimku, okvire
 /// živog stanja (početni i nakon svake akcije) i konačno stanje.
 fn odigraj(i: u64, sort_dice: bool) -> (Replay, Vec<Frame>, GameState) {
     let seed = game_seed(SEED_PARTIJA, i);
-    let config = postavke(sort_dice);
-    let mut s = GameState::new(seed, config);
+    let mut s = GameState::new(seed, postavke(sort_dice));
     let mut politika = Pcg64Mcg::seed_from_u64(game_seed(SEED_POLITIKE, i));
     let mut akcije = Vec::new();
     let mut okviri = vec![okvir(&s, 0, None, 0)];
@@ -61,14 +69,14 @@ fn odigraj(i: u64, sort_dice: bool) -> (Replay, Vec<Frame>, GameState) {
         assert!(
             akcije.len() < NAJVISE_KORAKA,
             "partija predugo traje\n{}",
-            opis_partije(seed, config, &akcije)
+            opis(i, sort_dice, &akcije)
         );
         let a = random_action(&s.legal_mask(), &mut politika).0;
         akcije.push(a);
         let out = s.step(Action(a)).unwrap_or_else(|e| {
             panic!(
                 "dopuštena akcija vratila je {e:?}\n{}",
-                opis_partije(seed, config, &akcije)
+                opis(i, sort_dice, &akcije)
             )
         });
         okviri.push(okvir(&s, akcije.len() as u16, Some(a), out.reward));
@@ -88,15 +96,15 @@ fn iste_partije_dvaput() {
         let sort_dice = i.is_multiple_of(2);
         let (snimka1, okviri1, kraj1) = odigraj(i, sort_dice);
         let (snimka2, okviri2, kraj2) = odigraj(i, sort_dice);
-        let opis = || opis_partije(snimka1.seed, postavke(sort_dice), &snimka1.actions);
-        assert_eq!(snimka1, snimka2, "različite akcije\n{}", opis());
+        let poruka = || opis(i, sort_dice, &snimka1.actions);
+        assert_eq!(snimka1, snimka2, "različite akcije\n{}", poruka());
         assert_eq!(
             okviri1,
             okviri2,
             "različiti okviri (nagrade, ploče, kockice)\n{}",
-            opis()
+            poruka()
         );
-        assert_eq!(kraj1, kraj2, "različito konačno stanje\n{}", opis());
+        assert_eq!(kraj1, kraj2, "različito konačno stanje\n{}", poruka());
     });
 }
 
@@ -105,41 +113,52 @@ fn snimka_jednaka_zivoj_partiji() {
     for i in 0..200_u64 {
         let sort_dice = i.is_multiple_of(2);
         let (snimka, zivi, kraj) = odigraj(i, sort_dice);
-        let opis = || opis_partije(snimka.seed, postavke(sort_dice), &snimka.actions);
+        let poruka = || opis(i, sort_dice, &snimka.actions);
 
         let okviri =
-            replay_frames(&snimka).unwrap_or_else(|e| panic!("snimka vratila {e:?}\n{}", opis()));
-        assert_eq!(okviri.len(), snimka.actions.len() + 1, "{}", opis());
+            replay_frames(&snimka).unwrap_or_else(|e| panic!("snimka vratila {e:?}\n{}", poruka()));
+        assert_eq!(okviri.len(), snimka.actions.len() + 1, "{}", poruka());
         for (k, (o, z)) in okviri.iter().zip(&zivi).enumerate() {
-            assert_eq!(o, z, "okvir {k} se razlikuje od žive partije\n{}", opis());
+            assert_eq!(o, z, "okvir {k} se razlikuje od žive partije\n{}", poruka());
         }
         let zadnji = okviri.last().unwrap();
-        assert_eq!(&zadnji.board, kraj.board(), "{}", opis());
-        assert_eq!(zadnji.total, kraj.total(), "{}", opis());
+        assert_eq!(&zadnji.board, kraj.board(), "{}", poruka());
+        assert_eq!(zadnji.total, kraj.total(), "{}", poruka());
     }
 }
 
 #[test]
 fn nedopustena_akcija_na_indeksu_10() {
     for i in 0..100_u64 {
-        let (mut snimka, _, _) = odigraj(i, i.is_multiple_of(2));
+        let sort_dice = i.is_multiple_of(2);
+        let (mut snimka, _, _) = odigraj(i, sort_dice);
 
         // stanje prije akcije na indeksu 10
-        let mut s = GameState::new(snimka.seed, postavke(snimka.sort_dice));
+        let mut s = GameState::new(snimka.seed, postavke(sort_dice));
         for &a in &snimka.actions[..10] {
             s.step(Action(a)).unwrap();
         }
-        let maska = s.legal_mask();
-        let losa = (0..maska.len() as u8)
-            .find(|&a| !maska[a as usize])
-            .expect("u potezu uvijek postoji nedopuštena akcija");
+
+        // upis u već popunjeno polje; nakon 10 akcija upisana su barem 2 polja,
+        // jer potez ima najviše 4 akcije (2 REROLL-a, najava, upis)
+        let (c, r) = (0..4)
+            .flat_map(|c| (0..14).map(move |r| (c, r)))
+            .find(|&(c, r)| s.board()[c][r] != -1)
+            .expect("nakon 10 akcija mora biti popunjeno polje");
+        let losa = (32 + 14 * c + r) as u8;
+        assert!(
+            !s.legal_mask()[losa as usize],
+            "upis {} u popunjeno polje je dopušten\n{}",
+            oznaka(losa),
+            opis(i, sort_dice, &snimka.actions[..10])
+        );
 
         snimka.actions[10] = losa;
         assert_eq!(
             replay_frames(&snimka),
             Err(Error::IllegalAction(losa)),
             "{}",
-            opis_partije(snimka.seed, postavke(snimka.sort_dice), &snimka.actions)
+            opis(i, sort_dice, &snimka.actions[..=10])
         );
     }
 }
@@ -147,9 +166,15 @@ fn nedopustena_akcija_na_indeksu_10() {
 #[test]
 fn akcija_nakon_kraja() {
     for i in 0..100_u64 {
-        let (mut snimka, _, _) = odigraj(i, i.is_multiple_of(2));
+        let sort_dice = i.is_multiple_of(2);
+        let (mut snimka, _, _) = odigraj(i, sort_dice);
         snimka.actions.push(32);
-        assert_eq!(replay_frames(&snimka), Err(Error::GameOver));
+        assert_eq!(
+            replay_frames(&snimka),
+            Err(Error::GameOver),
+            "{}",
+            opis(i, sort_dice, &snimka.actions)
+        );
     }
 }
 
