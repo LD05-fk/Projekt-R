@@ -18,6 +18,7 @@ dev = [
     "pytest>=8.4",
     "ruff>=0.14",
     "mypy>=1.18",
+    "pytest-cov>=7",
 ]
 
 [tool.maturin]

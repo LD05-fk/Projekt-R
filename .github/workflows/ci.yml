@@ -37,7 +37,8 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy
-      - run: uv run pytest
+      # pokrivenost paketa yamb_env mora biti >= 80 % linija
+      - run: uv run pytest --cov=yamb_env --cov-report=term-missing --cov-fail-under=80
       # release wheel mora raditi i izvan razvojnog okruženja: instalira se u čisti
       # venv i uvozi iz mape izvan repozitorija, da se ne pokupi izvorni kod
       - run: uv run maturin build --release --out dist

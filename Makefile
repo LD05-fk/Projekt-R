@@ -9,7 +9,7 @@ dev:
 test:
 	cargo test --workspace
 	cargo llvm-cov --package yamb-core --fail-under-lines 95
-	uv run pytest
+	uv run pytest --cov=yamb_env --cov-report=term-missing --cov-fail-under=80
 
 # Format i lint bez mijenjanja datoteka
 lint:

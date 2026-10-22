@@ -75,8 +75,9 @@ impl Game {
     }
 
     /// Odigraj akciju; vraća `(reward, done)`.
-    fn step(&mut self, py: Python<'_>, a: i64) -> PyResult<(i32, bool)> {
-        let a = u8::try_from(a).map_err(|_| {
+    fn step(&mut self, py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<(i32, bool)> {
+        // bilo koji Python int (i izvan int64) ili krivi tip -> InvalidActionError
+        let a: u8 = a.extract().map_err(|_| {
             python_greska(
                 py,
                 "InvalidActionError",
@@ -133,8 +134,9 @@ impl Game {
 
 /// Bodovi za upis kockica `dice` u redak `row`.
 #[pyfunction]
-fn score(row: i64, dice: Vec<i64>) -> PyResult<i16> {
-    let redak = u8::try_from(row)
+fn score(row: &Bound<'_, PyAny>, dice: Vec<Bound<'_, PyAny>>) -> PyResult<i16> {
+    let redak = row
+        .extract::<u8>()
         .ok()
         .and_then(|r| Row::try_from(r).ok())
         .ok_or_else(|| PyValueError::new_err(format!("neispravan redak {row} (dopušteno 0-13)")))?;
@@ -146,11 +148,12 @@ fn score(row: i64, dice: Vec<i64>) -> PyResult<i16> {
         )));
     }
     let mut kockice = [0u8; 5];
-    for (k, &d) in kockice.iter_mut().zip(&dice) {
-        if !(1..=6).contains(&d) {
-            return Err(PyValueError::new_err(format!("kockica {d} izvan 1-6")));
-        }
-        *k = d as u8;
+    for (k, d) in kockice.iter_mut().zip(&dice) {
+        *k = d
+            .extract::<u8>()
+            .ok()
+            .filter(|v| (1..=6).contains(v))
+            .ok_or_else(|| PyValueError::new_err(format!("kockica {d} izvan 1-6")))?;
     }
 
     Ok(scoring::score(redak, &kockice))
@@ -160,8 +163,12 @@ fn score(row: i64, dice: Vec<i64>) -> PyResult<i16> {
 #[pyfunction]
 fn column_totals<'py>(
     py: Python<'py>,
-    board: PyReadonlyArray2<'py, i16>,
+    board: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyArray2<i32>>> {
+    // krivi tip, dtype ili broj dimenzija -> ValueError, kao i krivi oblik ispod
+    let board: PyReadonlyArray2<'py, i16> = board.extract().map_err(|_| {
+        PyValueError::new_err("ploča mora biti 2D NumPy polje dtype int16 oblika (4, 14)")
+    })?;
     let ploca = board.as_array();
     if ploca.shape() != [4, 14] {
         return Err(PyValueError::new_err(format!(

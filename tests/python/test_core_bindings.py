@@ -31,12 +31,24 @@ def test_illegal_action() -> None:
     assert info.value.code == "ILLEGAL_ACTION"
 
 
-@pytest.mark.parametrize("a", [-1, 102, 255, 256, -(2**63), 2**63 - 1])
-def test_invalid_action(a: int) -> None:
+@pytest.mark.parametrize(
+    "a", [-1, 102, 255, 256, -(2**63), 2**63 - 1, 2**64, 2**70, -(2**70), 1.0, "1", None]
+)
+def test_invalid_action(a: object) -> None:
+    g = nova_igra()
+    board, mask = g.board(), g.legal_mask()
     with pytest.raises(errors.InvalidActionError) as info:
-        nova_igra().step(a)
+        g.step(a)  # type: ignore[arg-type]
     assert isinstance(info.value, errors.YambError)
     assert info.value.code == "INVALID_ACTION"
+    np.testing.assert_array_equal(g.board(), board)
+    np.testing.assert_array_equal(g.legal_mask(), mask)
+
+
+def test_step_accepts_numpy_int() -> None:
+    g = nova_igra()
+    a = np.flatnonzero(g.legal_mask())[0]
+    assert g.step(a) == (0, False)
 
 
 def test_game_over() -> None:
@@ -139,11 +151,16 @@ def test_score() -> None:
         (0, [0, 2, 3, 4, 5]),
         (0, [1, 2, 3, 4, 7]),
         (0, [1, 2, -3, 4, 5]),
+        (2**70, [1, 2, 3, 4, 5]),
+        (-(2**70), [1, 2, 3, 4, 5]),
+        (0, [1, 2, 3, 4, 2**70]),
+        (9.0, [1, 2, 3, 4, 5]),
+        (0, [1, 2, 3, 4, 5.0]),
     ],
 )
-def test_score_value_error(row: int, dice: list[int]) -> None:
+def test_score_value_error(row: object, dice: list[object]) -> None:
     with pytest.raises(ValueError):
-        _core.score(row, dice)
+        _core.score(row, dice)  # type: ignore[arg-type]
 
 
 def test_column_totals_matches_game() -> None:
@@ -160,3 +177,21 @@ def test_column_totals_matches_game() -> None:
 def test_column_totals_value_error(oblik: tuple[int, int]) -> None:
     with pytest.raises(ValueError):
         _core.column_totals(np.full(oblik, -1, dtype=np.int16))
+
+
+@pytest.mark.parametrize(
+    "board",
+    [
+        np.full((4, 14), -1, dtype=np.float64),
+        np.full((4, 14), -1, dtype=np.int64),
+        np.full((4, 14), -1, dtype=np.int32),
+        np.full(56, -1, dtype=np.int16),
+        np.full((1, 4, 14), -1, dtype=np.int16),
+        [[-1] * 14] * 4,
+        None,
+    ],
+    ids=["float64", "int64", "int32", "1d", "3d", "lista", "None"],
+)
+def test_column_totals_wrong_type_value_error(board: object) -> None:
+    with pytest.raises(ValueError):
+        _core.column_totals(board)  # type: ignore[arg-type]
