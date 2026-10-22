@@ -1,5 +1,6 @@
 """Testovi kodiranja akcija yamb_env.actions: reroll, write, announce i decode."""
 
+import numpy as np
 import pytest
 
 from yamb_env import actions, errors
@@ -115,6 +116,33 @@ def test_decode_types_are_int() -> None:
     info = actions.decode(73)
     assert type(info.col) is int
     assert type(info.row) is int
+
+
+@pytest.mark.parametrize("a", [np.int64(73), np.uint8(73), np.int32(73)])
+def test_decode_numpy_int_gives_python_int(a: object) -> None:
+    info = actions.decode(a)  # type: ignore[arg-type]
+    assert info == actions.decode(73)
+    assert type(info.col) is int
+    assert type(info.row) is int
+
+
+def test_numpy_int_arguments() -> None:
+    assert type(actions.reroll(np.int64(5))) is int  # type: ignore[arg-type]
+    assert actions.write(np.int64(2), np.uint8(13)) == 73  # type: ignore[arg-type]
+    assert type(actions.announce(np.int8(9))) is int  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("x", [1.0, 1.5, "1", None, np.float64(1.0)])
+def test_non_integer_invalid(x: object) -> None:
+    for poziv in (
+        lambda: actions.reroll(x),  # type: ignore[arg-type]
+        lambda: actions.write(x, 0),  # type: ignore[arg-type]
+        lambda: actions.write(0, x),  # type: ignore[arg-type]
+        lambda: actions.announce(x),  # type: ignore[arg-type]
+        lambda: actions.decode(x),  # type: ignore[arg-type]
+    ):
+        with pytest.raises(errors.InvalidActionError):
+            poziv()
 
 
 def test_action_info_frozen() -> None:

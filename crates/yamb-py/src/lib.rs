@@ -147,6 +147,8 @@ impl Game {
         Ok(d)
     }
 
+    /// Opažanje kao `float32[164]` (raspored: data-model.md §Opažanje), preko
+    /// `write_obs_flat`; svaki poziv vraća novo polje.
     fn obs_flat<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f32>> {
         let mut v: Vec<f32> = vec![0.0; FLAT_OBS_DIM];
         self.stanje.write_obs_flat(&mut v);
