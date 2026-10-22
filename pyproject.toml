@@ -28,10 +28,12 @@ module-name = "yamb_env._core"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
+# neovisna referenca pravila (ENV-01-TEST) uvozi se kao `import yamb_ref`
+pythonpath = ["tests/reference"]
 
 [tool.ruff]
 line-length = 100
-src = ["python", "tests/python"]
+src = ["python", "tests/python", "tests/reference"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
