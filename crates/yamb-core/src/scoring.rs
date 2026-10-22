@@ -2,9 +2,6 @@
 
 use crate::Row;
 
-/// Najveći mogući bodovi po retku.
-// TODO(CORE-05-BE2): maknuti allow kad ga počne koristiti write_obs_flat
-#[allow(dead_code)]
 pub(crate) const MAX_SCORE: [i16; 14] = [5, 10, 15, 20, 25, 30, 30, 30, 32, 38, 50, 68, 74, 90];
 
 /// Zbrojevi jednog stupca (§6 pravila).
