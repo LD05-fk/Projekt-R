@@ -2,18 +2,17 @@
 //! (`write_obs_flat`) obliku. Raspored ravnog oblika je iz `data-model.md` §Opažanje:
 //! 0–55 popunjenost, 56–111 bodovi / `MAX_SCORE`, 112–141 kockice (one-hot po
 //! kockici), 142–144 bacanje, 145–158 najavljeni redak, 159 „nema najave”,
-//! 160–163 gornji zbroj stupca / 105.
+//! 160–163 gornji zbroj stupca / 105. Nasumične partije igra `common::odigraj_nasumicno`.
+
+mod common;
 
 use std::ops::Range;
 
-use rand::{RngExt, SeedableRng};
-use rand_pcg::Pcg64Mcg;
-
-use yamb_core::rng::{game_seed, splitmix64};
+use common::{BROJ_PARTIJA, OSNOVNI_SEED, odigraj_nasumicno, opis_partije};
+use yamb_core::rng::game_seed;
 use yamb_core::testing::{MAX_SCORE, set_dice};
 use yamb_core::{
-    Action, ActionKind, Column, Config, FLAT_OBS_DIM, GameState, N_ACTIONS, N_CELLS, N_DICE,
-    ObsDictMut, Row,
+    Action, ActionKind, Column, Config, FLAT_OBS_DIM, GameState, N_CELLS, N_DICE, ObsDictMut, Row,
 };
 
 /// Upis trisa u slobodni stupac (32 + 2·14 + 9)
@@ -30,10 +29,6 @@ const KOCKICE: Range<usize> = 112..142;
 const BACANJE: Range<usize> = 142..145;
 const NAJAVA: Range<usize> = 145..160;
 const GORNJI_ZBROJ: Range<usize> = 160..164;
-
-const OSNOVNI_SEED: u64 = 20261019;
-const BROJ_PARTIJA: u64 = 1000;
-const NAJVISE_KORAKA: usize = 56 * 4;
 
 fn nesortirane() -> Config {
     Config {
@@ -92,24 +87,34 @@ fn nova_partija(config: Config) -> GameState {
     s
 }
 
-fn oznaka(a: u8) -> String {
-    match Action::decode(a) {
-        Ok(ActionKind::Reroll { mask }) => format!("{a} (REROLL {mask:05b})"),
-        Ok(ActionKind::Write { col, row }) => format!("{a} (upis {col:?} {row:?})"),
-        Ok(ActionKind::Announce { row }) => format!("{a} (ANNOUNCE {row:?})"),
-        Err(_) => format!("{a} (neispravna)"),
+/// Provjera oba oblika opažanja jednog stanja: rječnički odgovara getterima stanja,
+/// ravni ima ispravne one-hot dijelove i raspone i slaže se s rječničkim.
+/// Vraća opis prve greške.
+fn provjeri_opazanje(s: &GameState, out: &[f32; FLAT_OBS_DIM]) -> Result<(), String> {
+    // rječnički oblik odgovara stanju
+    let d = dict(s);
+    let ploca: Vec<i16> = s.board().iter().flatten().copied().collect();
+    if d.board[..] != ploca[..] {
+        return Err(format!("dict ploča {:?} != board() {ploca:?}", d.board));
     }
-}
+    if d.dice != s.dice_view() {
+        return Err(format!(
+            "dict kockice {:?} != dice_view() {:?}",
+            d.dice,
+            s.dice_view()
+        ));
+    }
+    if d.roll != s.roll() as i8 {
+        return Err(format!("dict roll {} != roll() {}", d.roll, s.roll()));
+    }
+    let najavljeno = s.announced().map_or(-1, |r| r as i8);
+    if d.announced != najavljeno {
+        return Err(format!("dict announced {} != {najavljeno}", d.announced));
+    }
+    if d.turn != s.filled() as i16 {
+        return Err(format!("dict turn {} != filled() {}", d.turn, s.filled()));
+    }
 
-/// Jednoliki izbor jedne od dopuštenih akcija
-fn nasumicna_akcija(s: &GameState, rng: &mut Pcg64Mcg) -> u8 {
-    let m = s.legal_mask();
-    let dopustene: Vec<u8> = (0..N_ACTIONS as u8).filter(|&a| m[a as usize]).collect();
-    dopustene[rng.random_range(0..dopustene.len())]
-}
-
-/// Provjera ravnog opažanja jednog stanja; vraća opis prve greške
-fn provjeri_flat(s: &GameState, out: &[f32; FLAT_OBS_DIM]) -> Result<(), String> {
     let jedinice = |r: Range<usize>| out[r].iter().filter(|&&v| v == 1.0).count();
     let nule_i_jedinice = |r: Range<usize>| out[r].iter().all(|&v| v == 0.0 || v == 1.0);
 
@@ -138,7 +143,6 @@ fn provjeri_flat(s: &GameState, out: &[f32; FLAT_OBS_DIM]) -> Result<(), String>
     }
 
     // ravni oblik se slaže s rječničkim
-    let d = dict(s);
     for k in POPUNJENOST {
         if (out[k] == 1.0) != (d.board[k] >= 0) {
             return Err(format!(
@@ -174,9 +178,6 @@ fn provjeri_flat(s: &GameState, out: &[f32; FLAT_OBS_DIM]) -> Result<(), String>
     };
     if out[najava] != 1.0 {
         return Err(format!("najava {} ne odgovara dict obliku", d.announced));
-    }
-    if d.turn != s.filled() as i16 {
-        return Err(format!("turn {} != filled {}", d.turn, s.filled()));
     }
     Ok(())
 }
@@ -283,32 +284,22 @@ fn nasumicne_partije_opazanje_nakon_svakog_koraka() {
         } else {
             nesortirane()
         };
-        let mut s = GameState::new(seed, config);
-        let mut politika = Pcg64Mcg::seed_from_u64(splitmix64(seed));
-        let mut akcije: Vec<u8> = Vec::new();
+        // isti buffer kroz cijelu partiju, kao u petlji okružja
         let mut out = [0.0; FLAT_OBS_DIM];
 
-        loop {
-            // isti buffer kroz cijelu partiju, kao u petlji okružja
+        let p = odigraj_nasumicno(seed, config, |s, akcije| {
             s.write_obs_flat(&mut out);
-            if let Err(e) = provjeri_flat(&s, &out) {
-                panic!(
-                    "{e}\nseed {seed}, sort_dice {}, korak {}\nakcije: {:?}\nzadnja: {}",
-                    config.sort_dice,
-                    akcije.len(),
-                    akcije,
-                    akcije.last().map_or("-".into(), |&a| oznaka(a))
-                );
+            if let Err(e) = provjeri_opazanje(s, &out) {
+                panic!("{e}\n{}", opis_partije(seed, config, akcije));
             }
-            if s.is_over() {
-                break;
-            }
-            assert!(akcije.len() < NAJVISE_KORAKA, "seed {seed}: predugo");
-            let a = nasumicna_akcija(&s, &mut politika);
-            akcije.push(a);
-            s.step(Action(a)).unwrap();
-        }
+        });
 
-        assert_eq!(nenulti(&out[POPUNJENOST]).len(), N_CELLS, "seed {seed}");
+        assert_eq!(p.upisi, 56, "{}", opis_partije(seed, config, &p.akcije));
+        assert_eq!(
+            nenulti(&out[POPUNJENOST]).len(),
+            N_CELLS,
+            "{}",
+            opis_partije(seed, config, &p.akcije)
+        );
     }
 }

@@ -3,11 +3,12 @@
 //! početak novog poteza, značenje bitova REROLL u složenom prikazu, primjere nagrade
 //! `Dense` i `Sparse` (pravilo iz `api/env.md` §Nagrada) i invarijantu „Σ nagrada = konačni
 //! rezultat” na nasumičnim partijama u sve četiri kombinacije postavki.
+//! Nasumičnu politiku i igranje partije dijeli s `obs.rs` preko `common/mod.rs`.
 
-use rand::{RngExt, SeedableRng};
-use rand_pcg::Pcg64Mcg;
+mod common;
 
-use yamb_core::rng::{game_seed, splitmix64};
+use common::{BROJ_PARTIJA, OSNOVNI_SEED, odigraj_nasumicno, opis_partije, oznaka};
+use yamb_core::rng::game_seed;
 use yamb_core::testing::{set_dice, state_from};
 use yamb_core::{
     Action, ActionKind, Column, Config, Error, GameState, N_ACTIONS, RewardMode, Row, StepOutcome,
@@ -37,13 +38,6 @@ const UPIS_SLOBODNA_MAX: u8 = 66;
 const UPIS_SLOBODNA_MIN: u8 = 67;
 const UPIS_SLOBODNA_YAMB: u8 = 73;
 
-/// Osnovni seed iz kojeg se računaju seedovi nasumičnih partija
-const OSNOVNI_SEED: u64 = 20261019;
-/// Broj nasumičnih partija po kombinaciji postavki
-const BROJ_PARTIJA: u64 = 1000;
-/// Partija ne može imati više koraka (56 upisa, ≤ 2 REROLL-a i ≤ 1 najava po potezu)
-const NAJVISE_KORAKA: usize = 56 * 4;
-
 /// Stupac iz zadatka CORE-05-TEST: gornji 72 (+30), srednji (28 − 8)·3 = 60,
 /// donji 32 + 35 + 50 + 67 + 62 + 75 = 321, ukupno 483
 const STUPAC_483: [i16; 14] = [3, 8, 12, 16, 15, 18, 28, 8, 32, 35, 50, 67, 62, 75];
@@ -63,50 +57,28 @@ fn nesortirane() -> Config {
 }
 
 /// Sve četiri kombinacije `sort_dice` × način nagrade
-fn sve_postavke() -> [Config; 4] {
-    let mut out = [Config::default(); 4];
-    let mut i = 0;
-    for sort_dice in [true, false] {
-        for reward_mode in [RewardMode::Dense, RewardMode::Sparse] {
-            out[i] = Config {
-                sort_dice,
-                reward_mode,
-            };
-            i += 1;
-        }
-    }
-    out
-}
+const SVE_POSTAVKE: [Config; 4] = [
+    Config {
+        sort_dice: true,
+        reward_mode: RewardMode::Dense,
+    },
+    Config {
+        sort_dice: true,
+        reward_mode: RewardMode::Sparse,
+    },
+    Config {
+        sort_dice: false,
+        reward_mode: RewardMode::Dense,
+    },
+    Config {
+        sort_dice: false,
+        reward_mode: RewardMode::Sparse,
+    },
+];
 
 // ---------------------------------------------------------------------------
 // Pomoćne funkcije
 // ---------------------------------------------------------------------------
-
-/// Čitljiv naziv akcije, npr. `64 (slobodna Fives)` ili `17 (REROLL 10001)`
-fn oznaka(a: u8) -> String {
-    match Action::decode(a) {
-        Ok(ActionKind::Reroll { mask }) => format!("{a} (REROLL {mask:05b})"),
-        Ok(ActionKind::Write { col, row }) => {
-            let stupac = match col {
-                Column::Down => "↓",
-                Column::Up => "↑",
-                Column::Free => "slobodna",
-                Column::Announce => "najava",
-            };
-            format!("{a} ({stupac} {row:?})")
-        }
-        Ok(ActionKind::Announce { row }) => format!("{a} (ANNOUNCE {row:?})"),
-        Err(_) => format!("{a} (neispravna)"),
-    }
-}
-
-/// Seed, postavke i niz akcija do pada, za poruke pada
-fn opis_partije(seed: u64, config: Config, akcije: &[u8]) -> String {
-    format!(
-        "seed {seed}, {config:?}, korak {}\nakcije: {akcije:?}",
-        akcije.len()
-    )
-}
 
 /// Ploča na kojoj je svako polje popunjeno sa `STUPAC_483` osim zadanih
 fn ploca_483_bez(prazna: &[(usize, Row)]) -> [[i16; 14]; 4] {
@@ -121,74 +93,6 @@ fn ploca_483_bez(prazna: &[(usize, Row)]) -> [[i16; 14]; 4] {
 fn prva_dopustena(s: &GameState, akcije: std::ops::RangeInclusive<u8>) -> Option<u8> {
     let m = s.legal_mask();
     akcije.into_iter().find(|&a| m[a as usize])
-}
-
-/// Jednoliki izbor jedne od dopuštenih akcija
-fn nasumicna_akcija(s: &GameState, rng: &mut Pcg64Mcg) -> u8 {
-    let m = s.legal_mask();
-    let dopustene: Vec<u8> = (0..N_ACTIONS as u8).filter(|&a| m[a as usize]).collect();
-    assert!(!dopustene.is_empty(), "partija nije gotova, a nema poteza");
-    dopustene[rng.random_range(0..dopustene.len())]
-}
-
-/// Ishod jedne nasumične partije
-struct Partija {
-    stanje: GameState,
-    akcije: Vec<u8>,
-    zbroj_nagrada: i32,
-    upisi: u32,
-}
-
-/// Odigra partiju nasumičnom politikom do kraja; politika ima svoj generator, pa ista
-/// partija ne ovisi o tome kako jezgra troši svoj generator kockica
-fn odigraj_nasumicno(seed: u64, config: Config) -> Partija {
-    let mut s = GameState::new(seed, config);
-    let mut politika = Pcg64Mcg::seed_from_u64(splitmix64(seed));
-    let mut akcije = Vec::new();
-    let mut zbroj_nagrada = 0;
-    let mut upisi = 0;
-
-    while !s.is_over() {
-        assert!(
-            akcije.len() < NAJVISE_KORAKA,
-            "partija predugo traje\n{}",
-            opis_partije(seed, config, &akcije)
-        );
-        let a = nasumicna_akcija(&s, &mut politika);
-        akcije.push(a);
-        let out = s.step(Action(a)).unwrap_or_else(|e| {
-            panic!(
-                "dopuštena akcija {} vratila je {e:?}\n{}",
-                oznaka(a),
-                opis_partije(seed, config, &akcije)
-            )
-        });
-        zbroj_nagrada += out.reward;
-        if out.written.is_some() {
-            upisi += 1;
-        }
-        assert_eq!(
-            out.done,
-            s.is_over(),
-            "done mora biti true točno na zadnjem upisu\n{}",
-            opis_partije(seed, config, &akcije)
-        );
-        if out.written.is_none() {
-            assert_eq!(
-                out.reward,
-                0,
-                "REROLL i ANNOUNCE ne daju nagradu\n{}",
-                opis_partije(seed, config, &akcije)
-            );
-        }
-    }
-
-    Partija {
-        stanje: s,
-        akcije,
-        zbroj_nagrada,
-        upisi,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -242,7 +146,7 @@ fn konstante_akcija() {
 /// stupac najave (P21 prisilna najava), potez je najava prvog praznog retka pa njegov
 /// upis. Partija završava točno na 56. upisu.
 #[test]
-fn partija_samo_upisima_zavrsava_na_56() {
+fn partija_bez_bacanja_zavrsava_na_56_upisu() {
     let mut s = GameState::new(game_seed(OSNOVNI_SEED, 0), Config::default());
     let mut akcije = Vec::new();
 
@@ -443,22 +347,31 @@ fn primjeri_nagrade_dense_i_sparse() {
     }
 }
 
-/// Bonus se isplaćuje točno jednom: drugi upis u gornji dio nakon ≥ 60 ne daje +30
+/// Bonus se isplaćuje točno jednom: drugi upis u gornji dio nakon ≥ 60 ne daje +30.
+/// U `Sparse` oba upisa daju 0, a zastavica i zbrojevi su isti kao u `Dense`.
 #[test]
 fn bonus_se_isplacuje_jednom() {
     let mut board = [[-1; 14]; 4];
     board[SLOBODNA][..4].copy_from_slice(&[5, 10, 15, 20]);
-    let mut s = state_from(1, Config::default(), board, [5; 5], 1, None);
+    for (config, nagrade) in [(Config::default(), [55, 0]), (sparse(), [0, 0])] {
+        let mut s = state_from(1, config, board, [5; 5], 1, None);
 
-    // petice 25 → gornji 75: 25 + 30
-    assert_eq!(s.step(Action(UPIS_SLOBODNA_PETICE)).unwrap().reward, 55);
+        // petice 25 → gornji 75: 25 + 30
+        let prvi = s.step(Action(UPIS_SLOBODNA_PETICE)).unwrap();
 
-    // šestice s kockicama bez šestica → 0 bodova, a bonus se ne plaća drugi put
-    set_dice(&mut s, [1, 1, 1, 1, 1]);
-    let out = s.step(Action(UPIS_SLOBODNA_SESTICE)).unwrap();
-    assert_eq!(out.reward, 0);
-    assert_eq!(out.written, Some((Column::Free, Row::Sixes, 0)));
-    assert_eq!(s.column_totals()[SLOBODNA].bonus, 30);
+        // šestice s kockicama bez šestica → 0 bodova, a bonus se ne plaća drugi put
+        set_dice(&mut s, [1, 1, 1, 1, 1]);
+        let drugi = s.step(Action(UPIS_SLOBODNA_SESTICE)).unwrap();
+
+        assert_eq!(
+            [prvi.reward, drugi.reward],
+            nagrade,
+            "{:?}",
+            config.reward_mode
+        );
+        assert_eq!(drugi.written, Some((Column::Free, Row::Sixes, 0)));
+        assert_eq!(s.column_totals()[SLOBODNA].bonus, 30);
+    }
 }
 
 /// Zadnji (56.) upis završava partiju; `Sparse` tada vraća cijeli rezultat,
@@ -508,10 +421,10 @@ fn zbrojevi_ploce() {
 /// Σ nagrada == `total()` == Σ zbrojeva stupaca.
 #[test]
 fn nasumicne_partije_zbroj_nagrada_jednak_totalu() {
-    for config in sve_postavke() {
+    for config in SVE_POSTAVKE {
         for i in 0..BROJ_PARTIJA {
             let seed = game_seed(OSNOVNI_SEED, i);
-            let mut p = odigraj_nasumicno(seed, config);
+            let mut p = odigraj_nasumicno(seed, config, |_, _| {});
             let opis = opis_partije(seed, config, &p.akcije);
 
             assert_eq!(p.upisi, 56, "{opis}");
@@ -542,8 +455,8 @@ fn nacin_nagrade_ne_mijenja_tijek() {
         };
         for i in 0..100 {
             let seed = game_seed(OSNOVNI_SEED, i);
-            let a = odigraj_nasumicno(seed, dense);
-            let b = odigraj_nasumicno(seed, sparse);
+            let a = odigraj_nasumicno(seed, dense, |_, _| {});
+            let b = odigraj_nasumicno(seed, sparse, |_, _| {});
 
             assert_eq!(a.akcije, b.akcije, "seed {seed}, sort_dice {sort_dice}");
             assert_eq!(
