@@ -38,3 +38,11 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run mypy
       - run: uv run pytest
+      # release wheel mora raditi i izvan razvojnog okruženja: instalira se u čisti
+      # venv i uvozi iz mape izvan repozitorija, da se ne pokupi izvorni kod
+      - run: uv run maturin build --release --out dist
+      - run: |
+          uv venv "$RUNNER_TEMP/wheel-venv"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv" dist/*.whl
+      - working-directory: ${{ runner.temp }}
+        run: wheel-venv/bin/python -c "import yamb_env._core"
