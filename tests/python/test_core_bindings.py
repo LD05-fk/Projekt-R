@@ -233,7 +233,7 @@ def test_obs_nakon_upisa(seed: int) -> None:
     provjeri_opazanje(g, board, roll=1, announced=-1)
 
     d = kockice(g)
-    odigraj(g, actions.write(0, 0))  # jedinice u ↓
+    odigraj(g, actions.write(0, 0))  # jedinice u dolje
     board[0, 0] = d.count(1)
     provjeri_opazanje(g, board, roll=1, announced=-1)
 

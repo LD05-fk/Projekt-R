@@ -7,7 +7,7 @@ pub(crate) fn legal_mask(state: &GameState) -> [bool; N_ACTIONS] {
     let mut mask = [false; N_ACTIONS];
     let board = &state.board;
 
-    // P21 prisilna najava: ↓, ↑ i slobodna su puni, a najave još nema
+    // P21 prisilna najava: dolje, gore i slobodna su puni, a najave još nema
     let prazno_polje = &-1;
     let dolje_pun = !board[0].contains(prazno_polje);
     let gore_pun = !board[1].contains(prazno_polje);
@@ -36,11 +36,11 @@ pub(crate) fn legal_mask(state: &GameState) -> [bool; N_ACTIONS] {
         }
     }
 
-    // P11 ↓ prvo prazno polje odozgo
+    // P11 dolje: prvo prazno polje odozgo
     if let Some(r) = board[0].iter().position(|&v| v == -1) {
         mask[32 + r] = true;
     }
-    // P12 ↑ prvo prazno polje odozdo
+    // P12 gore: prvo prazno polje odozdo
     if let Some(r) = board[1].iter().rposition(|&v| v == -1) {
         mask[32 + 14 + r] = true;
     }
@@ -161,7 +161,7 @@ mod tests {
         }
     }
 
-    /// ↓, ↑ i slobodna puni, u najavi prazni samo tris i yamb
+    /// dolje, gore i slobodna puni, u najavi prazni samo tris i yamb
     fn ploca_za_prisilnu() -> [[i16; 14]; 4] {
         let mut board = [[0; 14]; 4];
         board[3][Row::Trips as usize] = -1;

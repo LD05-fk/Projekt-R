@@ -177,12 +177,12 @@ def legal_mask(board: Sequence[Sequence[int]], roll: int, announced: int) -> NDA
         for r in prazni_najava:
             maska[announce_action(r)] = True
 
-    # P11: ↓ samo prvo prazno polje odozgo
+    # P11: dolje samo prvo prazno polje odozgo
     for r in range(N_ROWS):
         if b[DOWN][r] == EMPTY:
             maska[write_action(DOWN, r)] = True
             break
-    # P12: ↑ samo prvo prazno polje odozdo
+    # P12: gore samo prvo prazno polje odozdo
     for r in reversed(range(N_ROWS)):
         if b[UP][r] == EMPTY:
             maska[write_action(UP, r)] = True

@@ -289,7 +289,7 @@ fn primjeri_nagrade() -> [PrimjerNagrade; 4] {
 
     [
         PrimjerNagrade {
-            opis: "↓ gornji 54, šestice 18 → 18 + bonus 30",
+            opis: "dolje: gornji 54, šestice 18 → 18 + bonus 30",
             board: bonus,
             kockice: [6, 6, 6, 2, 1],
             akcija: UPIS_DOLJE_SESTICE,

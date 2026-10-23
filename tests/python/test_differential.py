@@ -78,7 +78,7 @@ class Partija:
         obs = self.game.obs_dict()
         ploca = "\n".join(
             f"  {ime:>8}: {obs['board'][c].tolist()}"
-            for c, ime in enumerate(["↓", "↑", "slobodna", "najava"])
+            for c, ime in enumerate(["dolje", "gore", "slobodna", "najava"])
         )
         return (
             f"partija i={self.i}: seed={self.seed}, sort_dice={self.sort_dice}, "

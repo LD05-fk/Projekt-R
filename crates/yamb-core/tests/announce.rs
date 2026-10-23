@@ -68,8 +68,8 @@ fn oznaka(a: usize) -> String {
         Ok(ActionKind::Reroll { mask }) => format!("{a} (REROLL {mask:05b})"),
         Ok(ActionKind::Write { col, row }) => {
             let stupac = match col {
-                Column::Down => "↓",
-                Column::Up => "↑",
+                Column::Down => "dolje",
+                Column::Up => "gore",
                 Column::Free => "slobodna",
                 Column::Announce => "najava",
             };
@@ -82,7 +82,7 @@ fn oznaka(a: usize) -> String {
 
 /// Ploča kao tablica 14 × 4, `·` je prazno polje
 fn ispis_ploce(board: &[[i16; 14]; 4]) -> String {
-    let mut s = format!("{:<9}{:>4}{:>4}{:>4}{:>4}\n", "", "↓", "↑", "sl", "na");
+    let mut s = format!("{:<9}{:>4}{:>4}{:>4}{:>4}\n", "", "do", "go", "sl", "na");
     for row in Row::ALL {
         s += &format!("{:<9}", format!("{row:?}"));
         for col in board {
@@ -216,7 +216,7 @@ fn pocetak_61_dopustena() {
     let s = GameState::new(1, Config::default());
     let m = s.legal_mask();
 
-    // 31 bacanje + 16 upisa (↓ jedinice, ↑ yamb, 14 slobodnih) + 14 najava = 61
+    // 31 bacanje + 16 upisa (dolje jedinice, gore yamb, 14 slobodnih) + 14 najava = 61
     assert_eq!(m.iter().filter(|&&b| b).count(), 61, "{}", opis(&s));
     provjeri_masku(
         &s,
@@ -378,7 +378,7 @@ fn popunjena_najava_ne_moze_se_najaviti() {
     provjeri_nedopusteno(&mut s, NAJAVI_TRIS);
 }
 
-/// P21: kad su ↓, ↑ i slobodna puni, nakon 1. bacanja mora se najaviti
+/// P21: kad su dolje, gore i slobodna puni, nakon 1. bacanja mora se najaviti
 /// (bacanje i upis su zabranjeni dok se ne najavi)
 #[test]
 fn prisilna_najava_samo_announce() {
@@ -553,21 +553,21 @@ fn primjeri_najave() -> [PrimjerNajave; 8] {
             roll: 1,
             najave: sve.clone(),
         },
-        // ↓: popunjeni 1–4 → sva polja najave
+        // dolje: popunjeni 1–4 → sva polja najave
         PrimjerNajave {
             id: "L2",
             popunjeno: &[(DOLJE, 0..=3)],
             roll: 1,
             najave: sve.clone(),
         },
-        // ↑: popunjeni yamb i poker, 2. bacanje → nema najave (P16)
+        // gore: popunjeni yamb i poker, 2. bacanje → nema najave (P16)
         PrimjerNajave {
             id: "L3",
             popunjeno: &[(GORE, 12..=13)],
             roll: 2,
             najave: nijedna.clone(),
         },
-        // ↓ i ↑ puni, 3. bacanje → nema najave (P16)
+        // dolje i gore puni, 3. bacanje → nema najave (P16)
         PrimjerNajave {
             id: "L4",
             popunjeno: &[(DOLJE, 0..=13), (GORE, 0..=13)],
@@ -592,7 +592,7 @@ fn primjeri_najave() -> [PrimjerNajave; 8] {
                 .filter(|&r| r != Row::Straight)
                 .collect(),
         },
-        // ostalo samo polje 1 u ↑, 2. bacanje → najava je puna
+        // ostalo samo polje 1 u gore, 2. bacanje → najava je puna
         PrimjerNajave {
             id: "L11",
             popunjeno: &[
@@ -604,7 +604,7 @@ fn primjeri_najave() -> [PrimjerNajave; 8] {
             roll: 2,
             najave: nijedna.clone(),
         },
-        // ostali ↓ yamb i slobodni max, 1. bacanje → najava je puna
+        // ostali dolje yamb i slobodni max, 1. bacanje → najava je puna
         PrimjerNajave {
             id: "L12",
             popunjeno: &[

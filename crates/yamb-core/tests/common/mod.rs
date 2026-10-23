@@ -23,8 +23,8 @@ pub fn oznaka(a: u8) -> String {
         Ok(ActionKind::Reroll { mask }) => format!("{a} (REROLL {mask:05b})"),
         Ok(ActionKind::Write { col, row }) => {
             let stupac = match col {
-                Column::Down => "↓",
-                Column::Up => "↑",
+                Column::Down => "dolje",
+                Column::Up => "gore",
                 Column::Free => "slobodna",
                 Column::Announce => "najava",
             };
