@@ -75,7 +75,7 @@ RETCI = (
     "poker",
     "yamb",
 )
-STUPCI = ("↓", "↑", "slobodni", "najavu")
+STUPCI = ("dolje", "gore", "slobodni", "najavu")
 
 
 @dataclass(frozen=True)

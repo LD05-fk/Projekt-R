@@ -1,4 +1,4 @@
-//! Integracijski testovi CORE-03: maska dopuštenih poteza, redoslijed ↓/↑ i nedopuštene akcije.
+//! Integracijski testovi CORE-03: maska dopuštenih poteza, redoslijed dolje/gore i nedopuštene akcije.
 //! Igraju stvarne nizove akcija kroz `step`, provjeravaju primjere iz `01-pravila.md` §8 i
 //! uspoređuju masku s referentnom implementacijom napisanom drugim algoritmom.
 //! Najavu (indeksi 74–101) provjerava CORE-04-TEST, pa se ovdje gledaju samo indeksi 0–87;
@@ -32,14 +32,14 @@ fn skup(rasponi: &[RangeInclusive<usize>]) -> [bool; N] {
     m
 }
 
-/// Čitljiv naziv akcije, npr. `33 (↓ Twos)` ili `5 (REROLL 00101)`
+/// Čitljiv naziv akcije, npr. `33 (dolje Twos)` ili `5 (REROLL 00101)`
 fn oznaka(a: usize) -> String {
     match Action::decode(a as u8) {
         Ok(ActionKind::Reroll { mask }) => format!("{a} (REROLL {mask:05b})"),
         Ok(ActionKind::Write { col, row }) => {
             let stupac = match col {
-                Column::Down => "↓",
-                Column::Up => "↑",
+                Column::Down => "dolje",
+                Column::Up => "gore",
                 Column::Free => "slobodna",
                 Column::Announce => "najava",
             };
@@ -52,7 +52,7 @@ fn oznaka(a: usize) -> String {
 
 /// Ploča kao tablica 14 × 4, `·` je prazno polje
 fn ispis_ploce(board: &[[i16; 14]; 4]) -> String {
-    let mut s = format!("{:<9}{:>4}{:>4}{:>4}{:>4}\n", "", "↓", "↑", "sl", "na");
+    let mut s = format!("{:<9}{:>4}{:>4}{:>4}{:>4}\n", "", "do", "go", "sl", "na");
     for row in Row::ALL {
         s += &format!("{:<9}", format!("{row:?}"));
         for col in board {
@@ -99,8 +99,8 @@ fn provjeri_masku(s: &GameState, ocekivano: &[bool; N], kontekst: &str) {
 }
 
 /// Referentna maska 0–87, namjerno drugačija od `rules.rs`: svako polje se gleda zasebno
-/// (↓ dopušteno ako su svi retci iznad popunjeni, ↑ ako su svi retci ispod popunjeni).
-/// Stanje je uvijek bez najave, pa je prisilna najava kad su ↓, ↑ i slobodna puni.
+/// (dolje je dopušteno ako su svi retci iznad popunjeni, gore ako su svi retci ispod popunjeni).
+/// Stanje je uvijek bez najave, pa je prisilna najava kad su dolje, gore i slobodna puni.
 fn referentna_maska(board: &[[i16; 14]; 4], roll: u8) -> [bool; N] {
     let prisilna = (0..3).all(|c| board[c].iter().all(|&v| v != -1));
     let mut m = [false; N];
@@ -143,12 +143,12 @@ fn dolje_redom_od_1_do_yamba() {
     let mut s = GameState::new(1, Config::default());
     for k in 1..=14 {
         s.step(Action(32 + k as u8 - 1)).unwrap();
-        // nakon k-tog upisa jedini ↓ je 32 + k (nakon 14. nijedan)
+        // nakon k-tog upisa jedini upis dolje je 32 + k (nakon 14. nijedan)
         let mut ocekivano = skup(&[1..=31, 59..=59, 60..=73]);
         if k < 14 {
             ocekivano[32 + k] = true;
         }
-        provjeri_masku(&s, &ocekivano, &format!("nakon {k}. upisa u ↓"));
+        provjeri_masku(&s, &ocekivano, &format!("nakon {k}. upisa u dolje"));
     }
     assert_eq!(s.filled(), 14);
 }
@@ -161,14 +161,14 @@ fn gore_redom_od_yamba() {
     provjeri_masku(
         &s,
         &skup(&[1..=31, 32..=32, 58..=58, 60..=73]),
-        "nakon ↑ yamba",
+        "nakon gore yamba",
     );
 
     s.step(Action(58)).unwrap();
     provjeri_masku(
         &s,
         &skup(&[1..=31, 32..=32, 57..=57, 60..=73]),
-        "nakon ↑ pokera",
+        "nakon gore pokera",
     );
 }
 
@@ -318,21 +318,21 @@ const PRIMJERI_L: &[PrimjerL] = &[
         roll: 1,
         dopusteno: &[1..=31, 32..=32, 59..=59, 60..=73],
     },
-    // ↓: popunjeni 1–4 → ↓ 5
+    // dolje: popunjeni 1–4 → dolje 5
     PrimjerL {
         id: "L2",
         popunjeno: &[(DOLJE, 0..=3)],
         roll: 1,
         dopusteno: &[1..=31, 36..=36, 59..=59, 60..=73],
     },
-    // ↑: popunjeni yamb i poker, 2. bacanje → ↑ full
+    // gore: popunjeni yamb i poker, 2. bacanje → gore full
     PrimjerL {
         id: "L3",
         popunjeno: &[(GORE, 12..=13)],
         roll: 2,
         dopusteno: &[1..=31, 32..=32, 57..=57, 60..=73],
     },
-    // ↓ i ↑ puni, 3. bacanje → samo slobodna
+    // dolje i gore puni, 3. bacanje → samo slobodna
     PrimjerL {
         id: "L4",
         popunjeno: &[(DOLJE, 0..=13), (GORE, 0..=13)],
@@ -353,7 +353,7 @@ const PRIMJERI_L: &[PrimjerL] = &[
         roll: 1,
         dopusteno: &[1..=31, 32..=32, 59..=59, 60..=73],
     },
-    // ostalo samo polje 1 u ↑, 2. bacanje
+    // ostalo samo polje 1 u gore, 2. bacanje
     PrimjerL {
         id: "L11",
         popunjeno: &[
@@ -365,7 +365,7 @@ const PRIMJERI_L: &[PrimjerL] = &[
         roll: 2,
         dopusteno: &[1..=31, 46..=46],
     },
-    // ostali ↓ yamb i slobodni max, 1. bacanje
+    // ostali dolje yamb i slobodni max, 1. bacanje
     PrimjerL {
         id: "L12",
         popunjeno: &[
@@ -400,7 +400,7 @@ fn primjeri_iz_pravila() {
 // Svojstveni testovi: usporedba s referentnom maskom
 // ---------------------------------------------------------------------------
 
-/// Ploča kakva može nastati igrom bez najave: ↓ popunjen kao prefiks, ↑ kao sufiks,
+/// Ploča kakva može nastati igrom bez najave: dolje popunjen kao prefiks, gore kao sufiks,
 /// slobodna bilo kako, najava prazna
 fn ploca() -> impl Strategy<Value = [[i16; 14]; 4]> {
     (
@@ -437,7 +437,7 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1_000))]
 
-    /// Nasumična partija kroz `step` do kraja (↓, ↑ i slobodna pune): izbori se koriste u krug
+    /// Nasumična partija kroz `step` do kraja (dolje, gore i slobodna pune): izbori se koriste u krug
     /// i svaki bira jednu od trenutno dopuštenih akcija. Nakon svakog koraka provjerava se
     /// učinak akcije i da je maska jednaka referentnoj.
     #[test]
@@ -451,7 +451,7 @@ proptest! {
             let m = s.legal_mask();
             let dopusteno: Vec<usize> = (0..N).filter(|&i| m[i]).collect();
             if dopusteno.is_empty() {
-                // ↓, ↑ i slobodna su puni; dalje ide najava (CORE-04)
+                // dolje, gore i slobodna su puni; dalje ide najava (CORE-04)
                 break;
             }
             let a = dopusteno[izbori[korak % izbori.len()] % dopusteno.len()];

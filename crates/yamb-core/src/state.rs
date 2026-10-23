@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn dense_bonus_pri_prelasku_60() {
-        // ↓ gornji 54, šestice 18 → 18 + 30
+        // dolje: gornji 54, šestice 18 → 18 + 30
         let mut board = [[-1; 14]; 4];
         board[0][..5].copy_from_slice(&[3, 8, 12, 16, 15]);
         let mut s = state_from(42, Config::default(), board, [6, 6, 6, 2, 1], 1, None);
