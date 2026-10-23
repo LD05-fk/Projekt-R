@@ -16,7 +16,8 @@ from yamb_env.spaces import observation_space
 class YambEnv(gymnasium.Env[Any, int]):
     """Partija Yamba za jednog igrača kao Gymnasium okružje."""
 
-    metadata = {"render_modes": ["ansi", "human"]}
+    # render_fps traži check_env; vrijednost kao u Gymnasiumovim toy_text okružjima
+    metadata = {"render_modes": ["ansi", "human"], "render_fps": 4}
 
     _game: _core.Game | None
     _akcije: bytearray
@@ -58,7 +59,9 @@ class YambEnv(gymnasium.Env[Any, int]):
             raise InvalidConfigError(f"seed mora biti u 0..2^64-1, dobiveno {seed}")
         super().reset(seed=seed)
         if seed is None:
-            seed = int(np.random.SeedSequence().generate_state(1, np.uint64)[0])
+            # iz self.np_random (prvi put ga Gymnasium napravi iz np.random.SeedSequence), pa je
+            # reset(seed=s) pa reset() deterministično, kako traži check_env
+            seed = int(self.np_random.integers(0, 2**64, dtype=np.uint64))
 
         self._game = _core.Game(seed, self.sort_dice, self.reward_mode)
 
