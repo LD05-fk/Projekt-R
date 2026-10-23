@@ -29,6 +29,8 @@ from yamb_env.seeding import game_seed
 
 BASE_SEED = 20261019
 WRITE = range(32, 88)
+ANNOUNCE = range(88, 102)
+DICE_FLAT = slice(112, 142)  # kockice u flat opažanju: 5 × one-hot 6 (data-model.md)
 
 
 def seed_partije(i: int) -> int:
@@ -105,6 +107,25 @@ def jednako(a: Any, b: Any) -> bool:
     return type(a) is type(b) and bool(a == b)
 
 
+def kockice(obs: Any) -> list[int]:
+    if isinstance(obs, dict):
+        return [int(d) for d in obs["dice"]]
+    return [int(d) + 1 for d in obs[DICE_FLAT].reshape(5, 6).argmax(axis=1)]
+
+
+class NajmanjaDopustena(gymnasium.spaces.Discrete):
+    """`Discrete(102)` čiji `sample()` bez maske vraća najmanju dopuštenu akciju okružja."""
+
+    def __init__(self, env: YambEnv) -> None:
+        super().__init__(102)
+        self.env = env
+
+    def sample(self, mask: Any = None, probability: Any = None) -> np.int64:
+        if mask is None and probability is None:
+            return np.int64(np.flatnonzero(self.env.action_masks())[0])
+        return super().sample(mask, probability)
+
+
 def kraj_partije(env: YambEnv, seed: int) -> dict[str, Any]:
     *_, (_, _, _, gotovo, info) = koraci(env, seed, np.random.default_rng(seed % 2**32))
     assert gotovo
@@ -125,10 +146,11 @@ def test_check_env(obs_mode: str, reward_mode: str, sort_dice: bool) -> None:
         "Yamb-v1", obs_mode=obs_mode, reward_mode=reward_mode, sort_dice=sort_dice
     ).unwrapped
     assert isinstance(env, YambEnv)
-    # check_env jednom zove step(action_space.sample()) bez maske i bez seeda; nedopuštena
-    # akcija baca IllegalActionError (D25), pa se prostor akcija seeda istim seedom kojim
-    # check_env seeda ostale provjere (prvi uzorak je 1 = REROLL, u 1. bacanju uvijek dopušten)
-    env.action_space.seed(123)
+    # check_env igra step(action_space.sample()) bez maske (u Gymnasiumu 1.4.0 četiri uzorka),
+    # a nedopuštena akcija baca IllegalActionError (D25). Prostor akcija zato vraća najmanju
+    # dopuštenu akciju: u 1. i 2. bacanju to je REROLL(1), dopušten i u početnom stanju, u koje
+    # check_step_determinism akciju igra nakon reset(seed=123) iako ju je uzorkovao prije
+    env.action_space = NajmanjaDopustena(env)
     with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
         warnings.simplefilter("error")  # svako upozorenje check_env-a je pad
         check_env(env)
@@ -250,21 +272,45 @@ def provjeri_partiju(
     akcije: list[int],
     politika: Politika = nasumicna,
 ) -> dict[str, Any]:
-    """Jedna partija: `episode` samo na kraju, 56 upisa, brojači prema `cells`; vraća episode."""
-    for a, _, _, gotovo, info in koraci(env, seed, rng, politika):
+    """Jedna partija: `episode` samo na kraju, 56 upisa; `cells` i brojači iz tijeka partije
+    (kockice prije svakog upisa i `yamb_ref.score`), neovisno o `cells`; vraća episode."""
+    prije: list[Any] = []  # opažanje prije svake akcije
+
+    def biljezi(rng: np.random.Generator, obs: Any, info: dict[str, Any]) -> int:
+        prije.append(obs)
+        return politika(rng, obs, info)
+
+    for a, _, _, gotovo, info in koraci(env, seed, rng, biljezi):
         akcije.append(a)
         assert ("episode" in info) == gotovo
     ep = info["episode"]
-    cells = ep["cells"]
-    assert sum(1 for a in akcije if a in WRITE) == 56
     assert ep["actions"] == bytes(akcije)
     assert ep["seed"] == seed
-    assert (cells >= 0).all()
-    z = yamb_ref.column_totals(cells.tolist())
+    assert sum(1 for a in akcije if a in WRITE) == 56
+
+    ocekivano = np.full((4, 14), -1, dtype=np.int16)
+    nule = uspjesne = 0
+    najavljen = None
+    for a, obs in zip(akcije, prije, strict=True):
+        if a in ANNOUNCE:
+            najavljen = a - 88
+        elif a in WRITE:
+            col, row = divmod(a - 32, 14)
+            bodovi = yamb_ref.score(row, kockice(obs))
+            ocekivano[col, row] = bodovi
+            nule += bodovi == 0
+            if col == 3:
+                # u stupac najave upisuje se samo najavljeni redak, odmah nakon najave
+                assert row == najavljen
+                uspjesne += bodovi > 0
+            najavljen = None
+    assert (ocekivano >= 0).all(), "nisu upisana sva 56 polja"
+    assert np.array_equal(ep["cells"], ocekivano)
+    z = yamb_ref.column_totals(ocekivano.tolist())
     assert ep["total"] == int(z[:, 4].sum())
     assert ep["upper_bonus_count"] == sum(1 for c in range(4) if z[c, 1] == 30)
-    assert ep["zero_count"] == sum(1 for v in cells.flat if v == 0)
-    assert ep["announce_success"] == sum(1 for v in cells[3] if v > 0)
+    assert ep["zero_count"] == nule
+    assert ep["announce_success"] == uspjesne
     return ep
 
 
