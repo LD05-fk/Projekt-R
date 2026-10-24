@@ -1,7 +1,11 @@
-"""Unit testovi sučelja igrača, `load_player` i bota `random` (BOT-01-BE, korak 6).
+"""Testovi sučelja igrača, `load_player` i bota `random`.
 
-Vanjski igrači pišu se u privremene `.py` datoteke (`tmp_path`); grana `paket.modul:Klasa`
-dobiva svoj paket preko `monkeypatch.syspath_prepend`.
+Unit testovi (BOT-01-BE, korak 6) pišu vanjske igrače u privremene `.py` datoteke
+(`tmp_path`); grana `paket.modul:Klasa` dobiva svoj paket preko `monkeypatch.syspath_prepend`.
+
+Integracijski testovi (BOT-01-TEST, na kraju datoteke) učitavaju testne igrače iz
+`tests/python/fixtures/dummy_player.py`, i kao datoteku i kao paket, te igraju partije u
+`YambEnv`. Pad igranja ispisuje seed partije i seed bota.
 """
 
 import os
@@ -17,9 +21,12 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from tests.python.fixtures import dummy_player
 from yamb_env import errors, players
+from yamb_env.env import YambEnv
 from yamb_env.players import BatchPlayer, Player, load_player
 from yamb_env.players.builtin import RandomPlayer
+from yamb_env.seeding import game_seed
 
 IGRACI_PY = """
 class Agent:
@@ -426,3 +433,112 @@ def test_random_nikad_izvan_maske(seed: int, maska: list[bool], istina: int) -> 
         a = igrac.act({}, niz)
         assert type(a) is int
         assert niz[a]
+
+
+# --- BOT-01-TEST: učitavanje testnih igrača ---
+
+KORIJEN = Path(__file__).resolve().parents[2]
+DUMMY_PY = "tests/python/fixtures/dummy_player.py"
+DUMMY_MODUL = "tests.python.fixtures.dummy_player"
+
+
+@pytest.fixture
+def u_korijenu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Relativne putanje u specu (`tests/python/…`) odnose se na korijen repozitorija."""
+    monkeypatch.chdir(KORIJEN)
+
+
+def test_spec_random() -> None:
+    igrac = load_player("random")
+    assert isinstance(igrac, Player)
+    assert igrac.name == "random"
+    assert igrac.generation is None
+    assert load_player("random", generation=3).generation == 3
+
+
+def test_spec_dummy_iz_datoteke(u_korijenu: None) -> None:
+    igrac = load_player(f"{DUMMY_PY}:DummyPlayer", x=1)
+    # klasa iz datoteke živi u vlastitom modulu, pa nije isti objekt kao dummy_player.DummyPlayer
+    assert type(igrac).__name__ == "DummyPlayer"
+    assert type(igrac).__module__.startswith("_yamb_igrac_")
+    assert isinstance(igrac, Player)
+    assert vars(igrac)["kwargs"] == {"x": 1}
+
+
+def test_spec_dummy_iz_paketa() -> None:
+    igrac = load_player(f"{DUMMY_MODUL}:DummyPlayer", x=2)
+    assert isinstance(igrac, dummy_player.DummyPlayer)
+    assert igrac.kwargs == {"x": 2}
+
+
+@pytest.mark.parametrize(
+    ("spec", "kwargs"),
+    [
+        ("", {}),
+        ("nepostoji", {}),
+        ("nema.py:Klasa", {}),
+        (f"{DUMMY_MODUL}:NemaKlase", {}),
+        (f"{DUMMY_MODUL}:BezAct", {}),
+        (f"{DUMMY_PY}:BezAct", {}),
+        ("random", {"nepoznato": 1}),
+    ],
+    ids=[
+        "prazan",
+        "nepostoji",
+        "nema_datoteke",
+        "nema_klase",
+        "bez_act",
+        "bez_act_datoteka",
+        "nepoznat_kwarg",
+    ],
+)
+def test_spec_neispravan(u_korijenu: None, spec: str, kwargs: dict[str, Any]) -> None:
+    with pytest.raises(errors.PlayerSpecError) as info:
+        load_player(spec, **kwargs)
+    assert info.value.code == "PLAYER_SPEC"
+    assert f"'{spec}'" in str(info.value)
+
+
+# --- BOT-01-TEST: igranje u YambEnv ---
+
+
+def odigraj(env: YambEnv, igrac: Player, seed: int) -> dict[str, Any]:
+    """Igrač odigra cijelu partiju sa seedom okružja `seed`; vraća `info["episode"]`."""
+    obs, info = env.reset(seed=seed)
+    igrac.reset()
+    gotovo = False
+    while not gotovo:
+        obs, _, gotovo, _, info = env.step(igrac.act(obs, info["action_mask"]))
+    assert "episode" in info
+    episode: dict[str, Any] = info["episode"]
+    return episode
+
+
+def test_random_2000_partija() -> None:
+    env = YambEnv(reward_mode="dense")
+    for i in range(2000):
+        seed = game_seed(20261019, i)
+        try:
+            episode = odigraj(env, load_player("random", seed=i), seed)
+        except Exception as e:
+            raise AssertionError(
+                f"partija i={i}: seed okružja {seed}, seed bota {i}: {type(e).__name__}: {e}"
+            ) from e
+        assert episode["seed"] == seed
+
+
+def test_random_ponovljiv_u_partiji() -> None:
+    env = YambEnv()
+
+    def akcije(seed_bota: int) -> bytes:
+        niz: bytes = odigraj(env, load_player("random", seed=seed_bota), 42)["actions"]
+        return niz
+
+    assert akcije(7) == akcije(7)
+    assert akcije(7) != akcije(8)
+
+
+def test_dummy_iz_datoteke_odigra_partiju(u_korijenu: None) -> None:
+    igrac = load_player(f"{DUMMY_PY}:DummyPlayer")
+    episode = odigraj(YambEnv(), igrac, game_seed(20261019, 0))
+    assert len(episode["actions"]) > 0
