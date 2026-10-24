@@ -4,6 +4,10 @@ Vanjski igrači pišu se u privremene `.py` datoteke (`tmp_path`); grana `paket.
 dobiva svoj paket preko `monkeypatch.syspath_prepend`.
 """
 
+import pickle
+import sys
+import typing
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +63,48 @@ class BezAct:
 class Batch(Agent):
     def act_batch(self, obs, action_masks):
         return action_masks.argmax(axis=1)
+
+
+class BezGeneration:
+    def __init__(self):
+        self.name = "bez_generation"
+
+    def act(self, obs, action_mask):
+        return 0
+
+    def reset(self):
+        pass
+"""
+
+# `from __future__ import annotations` + `@dataclass` traži modul klase u `sys.modules`
+DATACLASS_PY = """
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass
+class Agent:
+    name: str = "dc"
+    generation: int | None = None
+
+    def act(self, obs: dict, action_mask: object) -> int:
+        return 0
+
+    def reset(self) -> None:
+        pass
+
+
+@dataclass(frozen=True)
+class Zamrznut:
+    name: str = "zamrznut"
+    generation: int | None = None
+
+    def act(self, obs: dict, action_mask: object) -> int:
+        return 0
+
+    def reset(self) -> None:
+        pass
 """
 
 
@@ -70,15 +116,25 @@ def igraci(tmp_path: Path) -> Path:
     return putanja
 
 
+def napisi(mapa: Path, ime: str, sadrzaj: str) -> Path:
+    mapa.mkdir(parents=True, exist_ok=True)
+    putanja = mapa / ime
+    putanja.write_text(sadrzaj, encoding="utf-8")
+    return putanja
+
+
 @pytest.fixture
-def paket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Uvozivi paket `bot01_paket.agent` s istim igračima; vraća ime modula."""
+def paket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Uvozivi paket `bot01_paket` (`agent`, `ovisnost`, `pukne`); vraća ime modula `agent`."""
     mapa = tmp_path / "bot01_paket"
-    mapa.mkdir()
-    (mapa / "__init__.py").write_text("", encoding="utf-8")
-    (mapa / "agent.py").write_text(IGRACI_PY, encoding="utf-8")
+    napisi(mapa, "__init__.py", "")
+    napisi(mapa, "agent.py", IGRACI_PY)
+    napisi(mapa, "ovisnost.py", "import bot01_nema_ovisnosti\n")
+    napisi(mapa, "pukne.py", "raise RuntimeError('namjerno')\n")
     monkeypatch.syspath_prepend(str(tmp_path))
-    return "bot01_paket.agent"
+    yield "bot01_paket.agent"
+    for ime in [m for m in sys.modules if m.startswith("bot01_")]:
+        del sys.modules[ime]
 
 
 # --- grane prepoznavanja speca ---
@@ -205,6 +261,109 @@ def test_greska_instanca_bez_act(igraci: Path, paket: str) -> None:
         provjeri_gresku(spec, "klasa nema name, generation, act i reset")
 
 
+@pytest.mark.parametrize("generation", [None, 3])
+def test_greska_bez_generation_ne_ovisi_o_argumentu(igraci: Path, generation: int | None) -> None:
+    # provjera ide prije dodjele, pa generation=3 ne "popravlja" klasu bez tog atributa
+    provjeri_gresku(
+        f"{igraci}:BezGeneration",
+        "klasa nema name, generation, act i reset",
+        generation=generation,
+    )
+
+
+def test_greska_generation_ne_moze_se_postaviti(tmp_path: Path) -> None:
+    datoteka = napisi(tmp_path, "dc.py", DATACLASS_PY)
+    assert load_player(f"{datoteka}:Zamrznut").name == "zamrznut"
+    with pytest.raises(errors.PlayerSpecError, match="ne može se postaviti generation"):
+        load_player(f"{datoteka}:Zamrznut", generation=2)
+
+
+@pytest.mark.parametrize(
+    ("sadrzaj", "vrsta"),
+    [
+        ("def x(:\n", "SyntaxError"),
+        ("import bot01_nema_ovisnosti\n", "ModuleNotFoundError"),
+        ("raise RuntimeError('namjerno')\n", "RuntimeError"),
+    ],
+)
+def test_greska_datoteka_se_ne_moze_izvrsiti(tmp_path: Path, sadrzaj: str, vrsta: str) -> None:
+    datoteka = napisi(tmp_path, "agent.py", sadrzaj)
+    prije = set(sys.modules)
+    with pytest.raises(errors.PlayerSpecError) as info:
+        load_player(f"{datoteka}:Agent")
+    assert str(info.value).startswith(
+        f"neispravan igrač '{datoteka}:Agent': datoteka se ne može izvršiti: {vrsta}"
+    )
+    assert set(sys.modules) == prije  # neuspjeli modul ne ostaje upisan
+
+
+def test_popravljena_datoteka_ucitava_se_ponovno(tmp_path: Path) -> None:
+    datoteka = napisi(tmp_path, "agent.py", "def x(:\n")
+    with pytest.raises(errors.PlayerSpecError):
+        load_player(f"{datoteka}:Agent")
+    datoteka.write_text(IGRACI_PY, encoding="utf-8")
+    assert load_player(f"{datoteka}:Agent").name == "agent"
+
+
+@pytest.mark.parametrize("spec", [":Agent", ".agent:Agent", "..x:Agent"])
+def test_greska_bez_izvora_ili_relativni_modul(spec: str) -> None:
+    provjeri_gresku(spec, "ispred ':' mora biti datoteka .py ili puno ime modula")
+
+
+def test_greska_modulu_nedostaje_ovisnost(paket: str) -> None:
+    # modul postoji, ali uvozi nešto čega nema: poruka to mora reći, a ne "modul ne postoji"
+    provjeri_gresku(
+        "bot01_paket.ovisnost:Agent",
+        "modul se ne može uvesti: ModuleNotFoundError: No module named 'bot01_nema_ovisnosti'",
+    )
+
+
+def test_greska_modul_baci_pri_uvozu(paket: str) -> None:
+    provjeri_gresku("bot01_paket.pukne:Agent", "modul se ne može uvesti: RuntimeError: namjerno")
+
+
+def test_greska_nepostojeci_paket_modula(paket: str) -> None:
+    provjeri_gresku("bot01_nema_paketa.agent:Agent", "modul ne postoji")
+    provjeri_gresku("bot01_paket.nema:Agent", "modul ne postoji")
+
+
+# --- modul iz datoteke u sys.modules ---
+
+
+def test_dataclass_s_future_annotations(tmp_path: Path) -> None:
+    datoteka = napisi(tmp_path, "dc.py", DATACLASS_PY)
+    igrac = load_player(f"{datoteka}:Agent", generation=1)
+    assert igrac.name == "dc"
+    assert igrac.generation == 1
+    assert typing.get_type_hints(type(igrac))["generation"] == int | None
+    kopija = pickle.loads(pickle.dumps(igrac))
+    assert type(kopija) is type(igrac)
+    assert kopija == igrac
+
+
+def test_iste_datoteke_istog_imena_ne_sudaraju_se(tmp_path: Path) -> None:
+    prva = napisi(tmp_path / "g1", "agent.py", IGRACI_PY)
+    druga = napisi(tmp_path / "g2", "agent.py", IGRACI_PY.replace('"agent"', '"druga"'))
+    assert load_player(f"{prva}:Agent").name == "agent"
+    assert load_player(f"{druga}:Agent").name == "druga"
+
+
+def test_datoteka_ne_zasjenjuje_standardnu_biblioteku(tmp_path: Path) -> None:
+    import json
+
+    datoteka = napisi(tmp_path, "json.py", IGRACI_PY)
+    assert load_player(f"{datoteka}:Agent").name == "agent"
+    assert sys.modules["json"] is json
+
+
+def test_ista_datoteka_izvrsava_se_jednom(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    datoteka = napisi(tmp_path, "igraci.py", IGRACI_PY)
+    a = load_player(f"{datoteka}:Agent")
+    monkeypatch.chdir(tmp_path)
+    b = load_player("igraci.py:Agent")  # ista datoteka, relativna putanja
+    assert type(a) is type(b)
+
+
 # --- protokoli ---
 
 
@@ -232,6 +391,11 @@ def test_random_reset_ne_vraca_generator() -> None:
     igrac.reset()
     drugi = [igrac.act({}, maska) for _ in range(20)]
     assert prvi + drugi == [referenca.act({}, maska) for _ in range(40)]
+
+
+def test_random_bez_dopustenih_akcija() -> None:
+    with pytest.raises(ValueError, match="RandomPlayer.act: nema dopuštenih akcija"):
+        RandomPlayer(0).act({}, np.zeros(102, dtype=np.bool_))
 
 
 def test_random_jedina_dopustena() -> None:

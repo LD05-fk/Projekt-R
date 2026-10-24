@@ -17,6 +17,8 @@ class RandomPlayer:
     def act(self, obs: dict[str, Any], action_mask: NDArray[np.bool_]) -> int:
         """Jedna nasumična akcija `a` s `action_mask[a] == True`."""
         dopustene = np.flatnonzero(action_mask)
+        if dopustene.size == 0:
+            raise ValueError("RandomPlayer.act: nema dopuštenih akcija")  # kao bots::random_action
         return int(self._rng.choice(dopustene))
 
     def reset(self) -> None:
