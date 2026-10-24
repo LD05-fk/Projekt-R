@@ -3,6 +3,7 @@
 import hashlib
 import importlib
 import importlib.util
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -80,7 +81,7 @@ def _iz_datoteke(spec: str, putanja: Path) -> ModuleType:
         raise _greska(spec, "datoteka ne postoji")
 
     puna = putanja.resolve()
-    ime = "_yamb_igrac_" + hashlib.sha256(str(puna).encode()).hexdigest()[:16]
+    ime = "_yamb_igrac_" + hashlib.sha256(os.fsencode(puna)).hexdigest()[:16]
     if ime in sys.modules:
         return sys.modules[ime]
 
@@ -92,7 +93,7 @@ def _iz_datoteke(spec: str, putanja: Path) -> ModuleType:
     try:
         opis.loader.exec_module(modul)
     except Exception as e:
-        del sys.modules[ime]  # da sljedeći pokušaj (npr. nakon popravka) izvrši datoteku
+        sys.modules.pop(ime, None)  # da sljedeći pokušaj (npr. nakon popravka) izvrši datoteku
         raise _greska(spec, f"datoteka se ne može izvršiti: {type(e).__name__}: {e}") from e
     return modul
 

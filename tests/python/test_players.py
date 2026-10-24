@@ -4,6 +4,7 @@ Vanjski igrači pišu se u privremene `.py` datoteke (`tmp_path`); grana `paket.
 dobiva svoj paket preko `monkeypatch.syspath_prepend`.
 """
 
+import os
 import pickle
 import sys
 import typing
@@ -16,7 +17,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from yamb_env import errors
+from yamb_env import errors, players
 from yamb_env.players import BatchPlayer, Player, load_player
 from yamb_env.players.builtin import RandomPlayer
 
@@ -176,10 +177,11 @@ def test_iz_paketa_ugradeni_modul() -> None:
     assert isinstance(igrac, RandomPlayer)
 
 
-def test_ugradeno_ime_ima_prednost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # modul `random` iz standardne biblioteke ne smije zasjeniti ugrađenog bota
-    monkeypatch.chdir(tmp_path)
-    assert isinstance(load_player("random"), RandomPlayer)
+def test_ugradeno_ime_ima_prednost(monkeypatch: pytest.MonkeyPatch) -> None:
+    # registar se gleda prije dijeljenja na ':' (važno za `noisy:…` iz BOT-04): ugrađeni
+    # unos s dvotočkom pobjeđuje modul istog imena (`json.dumps` bi inače bio "klasa")
+    monkeypatch.setitem(players._UGRADENI, "json:dumps", RandomPlayer)
+    assert isinstance(load_player("json:dumps"), RandomPlayer)
 
 
 # --- generation ---
@@ -346,6 +348,12 @@ def test_iste_datoteke_istog_imena_ne_sudaraju_se(tmp_path: Path) -> None:
     druga = napisi(tmp_path / "g2", "agent.py", IGRACI_PY.replace('"agent"', '"druga"'))
     assert load_player(f"{prva}:Agent").name == "agent"
     assert load_player(f"{druga}:Agent").name == "druga"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="ime datoteke koje nije UTF-8 dopušta Linux")
+def test_putanja_koja_nije_utf8(tmp_path: Path) -> None:
+    datoteka = napisi(tmp_path, os.fsdecode(b"agent\xff.py"), IGRACI_PY)
+    assert load_player(f"{datoteka}:Agent").name == "agent"
 
 
 def test_datoteka_ne_zasjenjuje_standardnu_biblioteku(tmp_path: Path) -> None:
