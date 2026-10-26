@@ -34,8 +34,13 @@ def render_state(
     *,
     highlight: tuple[int, int] | None = None,
     compact: bool = False,
+    status: bool = True,
 ) -> str:
-    """Ploča 14×4 sa zbrojevima, kockicama, bacanjem i najavom kao običan tekst."""
+    """Ploča 14×4 sa zbrojevima, kockicama, bacanjem i najavom kao običan tekst.
+
+    `status=False` završava retkom `UKUPNO: N`, bez kockica, bacanja i najave: CLI ih
+    prikazuje sam (zaglavlje i kockice s pozicijama), pa se ne bi ispisivali dvaput.
+    """
     ploca = np.asarray(board, dtype=np.int16)
     # z[c] = [upper, bonus, middle, lower, total] za stupac c
     z = scoring.column_totals(ploca)
@@ -71,6 +76,8 @@ def render_state(
     redci += [zbroj("zbroj donji", 3), crta]
     redci += [zbroj("ukupno", 4), rub("└", "┴", "┘")]
     redci.append(f"UKUPNO: {int(z[:, 4].sum())}")
+    if not status:
+        return "\n".join(redci)
 
     redci.append("kockice: " + " ".join(str(int(d)) for d in np.asarray(dice)))
     redci.append(f"bacanje {roll}/3")
