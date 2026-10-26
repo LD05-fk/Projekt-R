@@ -148,7 +148,8 @@ def _maska_pozicija(argumenti: list[str]) -> int:
     """
     maska = 0
     for argument in argumenti:
-        if not argument.isdigit():
+        # isdecimal, a ne isdigit: "²".isdigit() je True, ali int("²") baci ValueError
+        if not argument.isdecimal():
             raise CommandError("Pozicije kockica su 1–5.")
         pozicija = int(argument)
         if pozicija < 1 or pozicija > 5:
