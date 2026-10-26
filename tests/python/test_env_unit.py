@@ -338,6 +338,15 @@ def test_highlight_praznog_polja() -> None:
     assert stupci_retka(tekst, RETCI[4]) == ["", "", "*", ""]
 
 
+def test_bez_statusa() -> None:
+    cells = puna_ploca()
+    s_statusom = render_state(cells, [1, 2, 3, 4, 5], 2, 9, highlight=(0, 0))
+    bez_statusa = render_state(cells, [1, 2, 3, 4, 5], 2, 9, highlight=(0, 0), status=False)
+    # isti tekst do retka UKUPNO, a bez zadnja tri retka (kockice, bacanje, najava)
+    assert bez_statusa.splitlines() == s_statusom.splitlines()[:-3]
+    assert bez_statusa.splitlines()[-1].startswith("UKUPNO: ")
+
+
 @pytest.mark.parametrize("compact", [False, True])
 def test_bez_ansi_kodova(compact: bool) -> None:
     tekst = render_state(puna_ploca(), [1, 2, 3, 4, 5], 2, 3, highlight=(0, 0), compact=compact)
