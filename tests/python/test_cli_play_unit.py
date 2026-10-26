@@ -126,6 +126,7 @@ def test_parser_u_bez_stupca_uz_najavu() -> None:
         ("b 6", "Pozicije kockica su 1–5."),
         ("z a", "Pozicije kockica su 1–5."),
         ("b -1", "Pozicije kockica su 1–5."),
+        ("b ²", "Pozicije kockica su 1–5."),
         ("b", "Odaberi barem jednu kockicu za bacanje."),
         ("z 1 2 3 4 5", "Odaberi barem jednu kockicu za bacanje."),
         (
