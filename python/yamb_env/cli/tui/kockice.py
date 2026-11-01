@@ -102,5 +102,7 @@ class Kockice(Widget):
         if event.y == REDAK_GUMBA and event.x < len(TEKST_GUMBA):
             self.post_message(self.Baci())
         elif event.y < 6 and event.x < SIRINA_REDKA:
+            if event.x % (SIRINA_KOCKICE + 1) == SIRINA_KOCKICE:
+                return
             i = event.x // (SIRINA_KOCKICE + 1)
             self.post_message(self.Zadrzi(i))

@@ -229,10 +229,6 @@ async def test_klik_na_kockicu_zadrzi_je() -> None:
         assert app.igra.zadrzane == [False] * 5
 
 
-@pytest.mark.xfail(
-    reason="Kockice.on_click ne prepoznaje razmak: x % 10 == 9 računa se kao kockica x // 10",
-    strict=True,
-)
 async def test_klik_u_razmak_izmedu_kockica_nista_ne_mijenja() -> None:
     """Razmak između kockica je stupac x % 10 == 9; klik na njega ne smije ništa zadržati."""
     app = YambApp(42, False)
