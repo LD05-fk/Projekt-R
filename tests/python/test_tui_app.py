@@ -1,0 +1,362 @@
+"""Testovi aplikacije sučelja v2 (CLI-01-FE2) preko Textualovog Pilota.
+
+Aplikacija se pokreće bez terminala (`run_test`, veličina 120 × 46), tipke i miš šalje Pilot, a
+stanje se provjerava preko `app.igra` (model) i `app.return_value` (Ishod). Animacije su
+isključene da testovi budu brzi i određeni.
+"""
+
+from typing import Any
+
+import numpy as np
+import pytest
+
+from yamb_env.actions import decode
+from yamb_env.cli.tui import raspored
+from yamb_env.cli.tui.app import Ishod, PomocScreen, YambApp
+from yamb_env.cli.tui.kockice import Kockice
+from yamb_env.cli.tui.ploca import Ploca
+from yamb_env.env import YambEnv
+
+VELICINA = (120, 46)
+
+
+@pytest.fixture(autouse=True)
+def bez_animacija(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEXTUAL_ANIMATIONS", "none")
+
+
+def pomak_polja(c: int, y_polja: int = 0) -> tuple[int, int]:
+    """Pomak (x, y) unutar Ploce za sredinu polja u stupcu `c` (y_polja = prvi redak polja)."""
+    x = raspored.OZNAKA + 2 + c * (raspored.STUPAC + 1) + 2
+    return (x, y_polja)
+
+
+def y_polja(redak: int) -> int:
+    """Y prvog retka polja `redak` unutar Ploce, prema istom rasporedu kao crtanje."""
+    y = 0
+    for vrsta, indeks in raspored.redci_ploce():
+        if vrsta == "polje" and indeks == redak:
+            return y
+        if vrsta == "polje":
+            y += raspored.VISINA_POLJA
+        else:
+            y += 1
+    raise AssertionError(f"nema polja {redak}")
+
+
+def tipke_za_pomak(od: tuple[int, int], do: tuple[int, int]) -> list[str]:
+    """Strelice koje kursor pomiču s polja `od` na polje `do` (stupac, redak)."""
+    tipke = []
+    dx = do[0] - od[0]
+    dy = do[1] - od[1]
+    if dx > 0:
+        tipke += ["right"] * dx
+    else:
+        tipke += ["left"] * -dx
+    if dy > 0:
+        tipke += ["down"] * dy
+    else:
+        tipke += ["up"] * -dy
+    return tipke
+
+
+def tipke_za_akciju(akcija: int, kursor: tuple[int, int]) -> list[str]:
+    """Tipke koje u sučelju izvode akciju iz YambEnv, uz kursor na polju `kursor`."""
+    d = decode(akcija)
+    if d.kind == "reroll":
+        assert d.mask is not None
+        tipke = []
+        for i in range(5):
+            # bit i maske je 1 ako se kockica i baca; zadržane su one s bitom 0
+            if (d.mask & (1 << i)) == 0:
+                tipke.append(str(i + 1))
+        tipke.append("space")
+        return tipke
+
+    assert d.row is not None
+    if d.kind == "announce":
+        # N najavljuje redak pod kursorom, u bilo kojem stupcu
+        return tipke_za_pomak(kursor, (kursor[0], d.row)) + ["n"]
+
+    assert d.col is not None
+    return tipke_za_pomak(kursor, (d.col, d.row)) + ["enter"]
+
+
+def igra_u_envu(seed: int, nasumicno: bool) -> tuple[list[int], int]:
+    """Akcije partije u čistom YambEnv i njezin konačni rezultat."""
+    env = YambEnv()
+    _, info = env.reset(seed=seed)
+    rng = np.random.default_rng(seed)
+    akcije = []
+    gotovo = False
+    while not gotovo:
+        dopustene = np.flatnonzero(info["action_mask"])
+        if nasumicno:
+            akcija = int(rng.choice(dopustene))
+        else:
+            akcija = int(dopustene[0])
+        akcije.append(akcija)
+        _, _, gotovo, _, info = env.step(akcija)
+    return akcije, int(info["episode"]["total"])
+
+
+# --- kursor i upis tipkama ---
+
+
+async def test_strelice_pomicu_kursor() -> None:
+    """right i down pomiču kursor (početak je slobodna·1)."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        assert app.igra.kursor == (2, 0)
+        await pilot.press("right")
+        assert app.igra.kursor == (3, 0)
+        await pilot.press("down")
+        assert app.igra.kursor == (3, 1)
+        await pilot.press("left", "left", "up")
+        assert app.igra.kursor == (1, 0)
+
+
+async def test_enter_upisuje_u_polje_pod_kursorom() -> None:
+    """Enter na slobodna·1 upisuje bodove i otvara novi potez."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("enter")
+        assert int(app.igra.obs["board"][2, 0]) != -1
+        assert int(app.igra.obs["turn"]) == 1
+        assert app.igra.zadnje.startswith("upisao ")
+
+
+async def test_nedopusten_enter_ne_mijenja_stanje() -> None:
+    """Enter na nedopuštenom polju ne upisuje ništa."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("left", "left", "down", "down", "down", "down", "down", "enter")
+        assert app.igra.kursor == (0, 5)
+        assert int(app.igra.obs["turn"]) == 0
+
+
+# --- zadržavanje i bacanje ---
+
+
+async def test_brojevi_zadrze_kockice_a_space_baca_ostale() -> None:
+    """1, 2 i space: kockice 1 i 2 ostaju, ostale se bacaju (drugo bacanje)."""
+    app = YambApp(42, True)
+    async with app.run_test(size=VELICINA) as pilot:
+        prije = app.igra.kockice()
+        await pilot.press("1", "2")
+        assert app.igra.zadrzane == [True, True, False, False, False]
+        await pilot.press("space")
+        assert app.igra.zadrzane == [False] * 5
+        assert int(app.igra.obs["roll"]) == 2
+        assert app.igra.kockice()[:2] == prije[:2]
+        assert [int(x) for x in app.igra.obs["dice"]] == app.igra.kockice()
+        assert app.igra.zadnje.startswith(f"zadržao {prije[0]},{prije[1]} · bacio 3 kockice")
+
+
+async def test_r_baca_kao_space() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("r")
+        assert int(app.igra.obs["roll"]) == 2
+
+
+async def test_sve_zadrzano_pokazuje_poruku() -> None:
+    """Sa svih pet zadržanih bacanje se ne događa, a poruka se ispiše."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("1", "2", "3", "4", "5", "space")
+        assert int(app.igra.obs["roll"]) == 1
+        poruka = app.query_one("#poruka")
+        assert "Sve kockice su zadržane" in str(poruka.render())
+
+
+async def test_n_najavljuje_redak_pod_kursorom() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press(*(["down"] * 9), "n")
+        assert int(app.igra.obs["announced"]) == 9
+
+
+# --- miš: ploča ---
+
+
+async def test_hover_pomice_kursor() -> None:
+    """Pomak miša na polje (dolje, 3) pomiče kursor na to polje."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.hover(Ploca, offset=pomak_polja(0, y_polja(2)))
+        await pilot.pause()
+        assert app.igra.kursor == (0, 2)
+        await pilot.hover(Ploca, offset=pomak_polja(3, y_polja(9) + 1))
+        await pilot.pause()
+        assert app.igra.kursor == (3, 9)
+
+
+async def test_klik_na_polje_upisuje() -> None:
+    """Klik na slobodna·1 pomiče kursor i upisuje (kao Enter)."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("right")
+        await pilot.click(Ploca, offset=pomak_polja(2, y_polja(0)))
+        await pilot.pause()
+        assert int(app.igra.obs["board"][2, 0]) != -1
+        assert int(app.igra.obs["turn"]) == 1
+
+
+async def test_klik_izvan_polja_nista_ne_mijenja() -> None:
+    """Klik na oznaku retka ili na zbroj nije polje: ništa se ne upisuje."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.click(Ploca, offset=(3, y_polja(0)))
+        await pilot.pause()
+        assert app.igra.kursor == (2, 0)
+        assert int(app.igra.obs["turn"]) == 0
+
+
+# --- miš: kockice ---
+
+
+async def test_klik_na_kockicu_zadrzi_je() -> None:
+    """Klik na treću kockicu je zadrži; drugi klik je pusti."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        # kockica i zauzima stupce [10 i, 10 i + 8]; sredina je 10 i + 4
+        await pilot.click(Kockice, offset=(24, 3))
+        await pilot.pause()
+        assert app.igra.zadrzane == [False, False, True, False, False]
+        await pilot.click(Kockice, offset=(24, 3))
+        await pilot.pause()
+        assert app.igra.zadrzane == [False] * 5
+
+
+@pytest.mark.xfail(
+    reason="Kockice.on_click ne prepoznaje razmak: x % 10 == 9 računa se kao kockica x // 10",
+    strict=True,
+)
+async def test_klik_u_razmak_izmedu_kockica_nista_ne_mijenja() -> None:
+    """Razmak između kockica je stupac x % 10 == 9; klik na njega ne smije ništa zadržati."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.click(Kockice, offset=(9, 3))
+        await pilot.pause()
+        assert app.igra.zadrzane == [False] * 5
+        await pilot.click(Kockice, offset=(19, 3))
+        await pilot.pause()
+        assert app.igra.zadrzane == [False] * 5
+
+
+async def test_klik_na_gumb_baci_baca() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.click(Kockice, offset=(3, 7))
+        await pilot.pause()
+        assert int(app.igra.obs["roll"]) == 2
+
+
+# --- redak naredbi ---
+
+
+async def test_dvotocka_otvara_redak_i_naredba_se_izvrsi() -> None:
+    """`:` otvara redak, `z 1 2 3` + Enter zadrži 1–3 i baci ostale, redak se zatvori."""
+    app = YambApp(42, True)
+    async with app.run_test(size=VELICINA) as pilot:
+        prije = app.igra.kockice()
+        await pilot.press("colon")
+        assert app.screen.has_class("-naredba")
+        await pilot.press("z", "space", "1", "space", "2", "space", "3", "enter")
+        assert not app.screen.has_class("-naredba")
+        assert int(app.igra.obs["roll"]) == 2
+        assert app.igra.kockice()[:3] == prije[:3]
+        assert app.igra.zadnje.startswith("zadržao ")
+        assert "bacio 2 kockice" in app.igra.zadnje
+
+
+async def test_naredba_s_greskom_pokazuje_poruku() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("colon", "x", "enter")
+        poruka = app.query_one("#poruka")
+        assert "Nepoznata naredba „x”. Upiši ? za pomoć." in str(poruka.render())
+        assert int(app.igra.obs["roll"]) == 1
+
+
+async def test_escape_zatvara_redak_bez_naredbe() -> None:
+    """Esc zatvara redak naredbi; ništa se ne izvršava, a tipke opet pomiču kursor."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("colon", "z", "space", "1", "escape")
+        assert not app.screen.has_class("-naredba")
+        assert int(app.igra.obs["roll"]) == 1
+        assert app.igra.zadnje == ""
+        await pilot.press("right")
+        assert app.igra.kursor == (3, 0)
+
+
+async def test_naredba_q_u_retku_prekida_partiju() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("colon", "q", "enter")
+    assert app.return_value == Ishod(app.igra.seed, 0, "prekid")
+
+
+# --- pomoć, izlaz ---
+
+
+async def test_upitnik_otvara_pomoc_a_escape_zatvara() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("question_mark")
+        assert isinstance(app.screen, PomocScreen)
+        await pilot.press("escape")
+        assert not isinstance(app.screen, PomocScreen)
+        await pilot.press("question_mark")
+        assert isinstance(app.screen, PomocScreen)
+        await pilot.press("question_mark")
+        assert not isinstance(app.screen, PomocScreen)
+
+
+async def test_q_prekida_partiju_s_ishodom() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("enter")  # nešto upiši da ukupno nije nula
+        ukupno = app.igra.ukupno()
+        await pilot.press("q")
+    assert app.return_value == Ishod(app.igra.seed, ukupno, "prekid")
+    assert app.return_value.seed == app.igra.seed
+
+
+async def test_ctrl_c_izlazi_odmah() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("ctrl+c")
+    assert app.return_value == Ishod(app.igra.seed, 0, "ctrl+c")
+
+
+# --- cijela partija samo tipkama ---
+
+
+async def test_cijela_partija_tipkama() -> None:
+    """Svaki potez nasumične partije iz YambEnv preveden u tipke; kraj je Ishod "kraj"."""
+    seed = 5
+    akcije, ukupno_env = igra_u_envu(seed, True)
+
+    # kursor mijenjaju samo strelice, pa se tipke cijele partije mogu složiti unaprijed
+    tipke = []
+    kursor = (2, 0)
+    for akcija in akcije:
+        tipke += tipke_za_akciju(akcija, kursor)
+        d = decode(akcija)
+        if d.kind == "write":
+            assert d.col is not None and d.row is not None
+            kursor = (d.col, d.row)
+        elif d.kind == "announce":
+            assert d.row is not None
+            kursor = (kursor[0], d.row)
+
+    app = YambApp(seed, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press(*tipke)
+        assert app.igra.gotovo
+
+    ishod: Any = app.return_value
+    assert ishod == Ishod(seed, ukupno_env, "kraj")

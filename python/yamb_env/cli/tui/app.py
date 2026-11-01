@@ -1,0 +1,224 @@
+"""Aplikacija sučelja v2: spaja model, widgete i tipke."""
+
+from dataclasses import dataclass
+
+from rich.text import Text
+from textual import events
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Input, Static
+
+from yamb_env.cli.render import ROW_LABELS
+from yamb_env.cli.tui import boje
+from yamb_env.cli.tui.kockice import Kockice
+from yamb_env.cli.tui.kucica import Kucica
+from yamb_env.cli.tui.model import Igra, Upis
+from yamb_env.cli.tui.ploca import Ploca
+
+
+@dataclass(frozen=True)
+class Ishod:
+    seed: int
+    ukupno: int
+    kako: str  # "kraj", "prekid" ili "ctrl+c"
+
+
+class PomocScreen(ModalScreen[None]):
+    BINDINGS = [
+        Binding("escape", "dismiss", show=False),
+        Binding("question_mark", "dismiss", show=False),
+    ]
+
+    def compose(self) -> ComposeResult:
+        redci = [
+            ("← ↑ ↓ →, pomak miša", "pomakni kursor (miš: kursor na polje pod mišem)"),
+            ("Enter, klik na polje", "najavi ili upiši polje pod kursorom"),
+            ("1–5, klik na kockicu", "zadrži ili pusti kockicu na toj poziciji"),
+            ("Space, R, klik na BACI", "baci kockice koje nisu zadržane"),
+            ("N", "najavi redak pod kursorom"),
+            (": ili /", "otvori redak za naredbe (Enter izvrši, Esc zatvori)"),
+            ("?", "pomoć"),
+            ("T", "tutorial"),
+            ("Q", "prekid partije"),
+            ("Ctrl+C", "odmah izlazi"),
+        ]
+
+        tekst = Text()
+        for tipka, opis in redci:
+            tekst.append(tipka.ljust(24), style=boje.DOLJE)
+            tekst.append(opis + "\n")
+
+        tekst.append("\nEsc ili ? zatvara pomoć.", style=boje.PRIGUSENO)
+
+        yield Static(tekst)
+
+
+class YambApp(App[Ishod]):
+    ALLOW_SELECT = False
+    CSS_PATH = "yamb.tcss"
+    BINDINGS = [
+        Binding("up", "pomak(0, -1)", show=False),
+        Binding("down", "pomak(0, 1)", show=False),
+        Binding("left", "pomak(-1, 0)", show=False),
+        Binding("right", "pomak(1, 0)", show=False),
+        Binding("enter", "primarna", show=False),
+        Binding("1", "zadrzi(0)", show=False),
+        Binding("2", "zadrzi(1)", show=False),
+        Binding("3", "zadrzi(2)", show=False),
+        Binding("4", "zadrzi(3)", show=False),
+        Binding("5", "zadrzi(4)", show=False),
+        Binding("space,r", "baci", show=False),
+        Binding("n", "najavi", show=False),
+        Binding("colon,slash", "otvori_naredbu", show=False),
+        Binding("question_mark", "pomoc", show=False),
+        Binding("q", "prekid", show=False),
+        Binding("ctrl+c", "izlaz_odmah", show=False, priority=True),
+    ]
+
+    def __init__(self, seed: int | None, unsorted: bool, tutorial: bool = False) -> None:
+        super().__init__()
+        self.igra = Igra(seed, unsorted)
+        self.tutorial = tutorial
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="okvir"):
+            yield Static(id="zaglavlje")
+            with Horizontal(id="glavni"):
+                yield Ploca(self.igra)
+                with Vertical(id="desno"):
+                    yield Kockice(self.igra)
+                    yield Kucica(id="kucica")
+            yield Static(id="zadnje")
+            yield Static(id="poruka")
+            yield Static(id="podsjetnik")
+            yield Input(id="naredba", placeholder="naredba, npr. z 1 2 3 · u s full · Esc zatvara")
+
+    def on_mount(self) -> None:
+        self.query_one("#podsjetnik", Static).update(": naredba · ? pomoć")
+        self.osvjezi()
+
+    def osvjezi(self) -> None:
+        """Nakon svake promjene: zaglavlje, ploča, kockice, kućica i Zadnje."""
+        obs = self.igra.obs
+        potez = int(obs["turn"]) + 1
+        bacanje = int(obs["roll"])
+        najavljeno = int(obs["announced"])
+
+        lijevo = Text(
+            f"YAMB · seed {self.igra.seed} · potez {potez}/56 · bacanje {bacanje}/3 · najava: "
+        )
+        if najavljeno == -1:
+            lijevo.append("-")
+        else:
+            lijevo.append(ROW_LABELS[najavljeno], style=boje.BODOVI)
+
+        desno = Text("UKUPNO ")
+        desno.append(str(self.igra.ukupno()), style=boje.BODOVI)
+
+        razmak = 120 - len(lijevo) - len(desno)
+        zaglavlje = lijevo
+        zaglavlje.append(" " * razmak)
+        zaglavlje.append_text(desno)
+
+        self.query_one("#zaglavlje", Static).update(zaglavlje)
+
+        self.query_one(Ploca).refresh()
+        self.query_one(Kockice).refresh()
+
+        stupac, _ = self.igra.kursor
+        self.query_one(Kucica).prikazi(self.igra.opis_polja(), boje.BOJE_STUPACA[stupac])
+
+        zadnje = self.igra.zadnje or "-"
+        self.query_one("#zadnje", Static).update(f"Zadnje: {zadnje}")
+
+    def javi(self, tekst: str | None, dobro: bool = False) -> None:
+        """Redak poruke: greška crveno s "✗ ", dobra vijest zeleno, None briše."""
+        if tekst is None:
+            self.query_one("#poruka", Static).update("")
+            return
+        if dobro:
+            poruka = Text(tekst, style=boje.SLOBODNA)
+        else:
+            poruka = Text("✗ " + tekst, style=boje.GRESKA)
+
+        self.query_one("#poruka", Static).update(poruka)
+
+    def obradi(self, rezultat: Upis | str | None) -> None:
+        """Zajednički nastavak svake radnje: poruka, osvježavanje, kraj partije."""
+        if isinstance(rezultat, str):
+            self.javi(rezultat)
+        else:
+            self.javi(None)
+
+        self.osvjezi()
+
+        if isinstance(rezultat, Upis) and rezultat.kraj:
+            self.exit(Ishod(self.igra.seed, self.igra.ukupno(), "kraj"))
+
+    def action_pomak(self, dx: int, dy: int) -> None:
+        # Binding "up" poziva action_pomak(0, -1): Textual sam pročita argumente iz teksta.
+        self.igra.pomakni(dx, dy)
+        self.osvjezi()
+
+    def action_primarna(self) -> None:
+        self.obradi(self.igra.primarna())
+
+    def action_zadrzi(self, i: int) -> None:
+        self.obradi(self.igra.zadrzi(i))
+
+    def action_baci(self) -> None:
+        self.obradi(self.igra.baci())
+
+    def action_najavi(self) -> None:
+        self.obradi(self.igra.najavi())
+
+    def on_ploca_klik(self, poruka: Ploca.Klik) -> None:
+        self.action_primarna()
+
+    def on_ploca_kursor(self, poruka: Ploca.Kursor) -> None:
+        self.osvjezi()
+
+    def on_kockice_zadrzi(self, poruka: Kockice.Zadrzi) -> None:
+        self.action_zadrzi(poruka.i)
+
+    def on_kockice_baci(self, poruka: Kockice.Baci) -> None:
+        self.action_baci()
+
+    def action_prekid(self) -> None:
+        self.exit(Ishod(self.igra.seed, self.igra.ukupno(), "prekid"))
+
+    def action_izlaz_odmah(self) -> None:
+        self.exit(Ishod(self.igra.seed, self.igra.ukupno(), "ctrl+c"))
+
+    def action_otvori_naredbu(self) -> None:
+        self.screen.add_class("-naredba")
+        redak = self.query_one("#naredba", Input)
+        redak.value = ""
+        redak.focus()
+
+    def zatvori_naredbu(self) -> None:
+        self.screen.remove_class("-naredba")
+        self.query_one(Ploca).focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        tekst = event.value.strip().lower()
+        self.zatvori_naredbu()
+
+        if tekst == "":
+            return
+        if tekst == "?":
+            self.action_pomoc()
+        elif tekst == "q":
+            self.action_prekid()
+        else:
+            self.obradi(self.igra.naredba(tekst))
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "escape" and self.screen.has_class("-naredba"):
+            self.zatvori_naredbu()
+            event.stop()
+
+    def action_pomoc(self) -> None:
+        self.push_screen(PomocScreen())

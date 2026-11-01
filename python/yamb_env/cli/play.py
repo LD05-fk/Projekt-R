@@ -1,5 +1,6 @@
 """Naredba `yamb play`: čovjek igra partiju u terminalu."""
 
+import sys
 from typing import Annotated, Any
 
 import numpy as np
@@ -347,14 +348,43 @@ def play(
     unsorted: Annotated[
         bool, typer.Option("--unsorted", help="Kockice kako su pale, bez slaganja.")
     ] = False,
+    naredbe: Annotated[
+        bool, typer.Option("--naredbe", help="Staro sučelje: samo naredbe i prompt >.")
+    ] = False,
+    tutorial: Annotated[
+        bool, typer.Option("--tutorial", help="Pokaži tutorial na početku.")
+    ] = False,
 ) -> None:
     """Odigraj partiju Yamba u terminalu."""
-    pokreni(_igraj, seed, unsorted)
+    if not naredbe and sys.stdin.isatty() and sys.stdout.isatty():
+        pokreni(_igraj_tui, seed, unsorted, tutorial)
+    else:
+        pokreni(_igraj, seed, unsorted)
+
+
+def _igraj_tui(seed: int | None, unsorted: bool, tutorial: bool) -> None:
+    """Pokreni sučelje i nakon izlaska ispiši isto što i staro sučelje."""
+    from yamb_env.cli.tui.app import YambApp
+
+    ishod = YambApp(seed, unsorted, tutorial).run()
+
+    console = Console()
+
+    if ishod is not None and ishod.kako == "kraj":
+        console.print(f"Kraj partije! Konačni rezultat: {ishod.ukupno}", style="bold")
+        console.print("Istu partiju ponovi s: ", end="")
+        console.print(f"yamb play --seed {ishod.seed}", style=STIL_PRIMJER)
+        return
+    if ishod is not None:
+        console.print(Text(f"Partija prekinuta (seed {ishod.seed}).", style="bold"))
+
+    if ishod is not None and ishod.kako == "prekid":
+        raise typer.Exit(0)
+    raise typer.Exit(1)
 
 
 def _igraj(seed: int | None, unsorted: bool) -> None:
     """Petlja igre: iscrtaj, pročitaj naredbu, odigraj, ponovi do kraja partije."""
-    # Console se stvara ovdje, a ne na razini modula, da CliRunner u testovima uhvati izlaz
     console = Console()
     env = YambEnv(sort_dice=not unsorted)
     obs, info = env.reset(seed=seed)
