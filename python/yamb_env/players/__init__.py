@@ -14,6 +14,8 @@ from yamb_env.errors import PlayerSpecError
 from yamb_env.players.base import BatchPlayer, Player
 from yamb_env.players.builtin import RandomPlayer
 
+OBS_MODES = ("dict", "flat")
+
 # ime -> tvornica; BOT-02/03/04 dodaju svoje unose
 _UGRADENI: dict[str, Callable[..., Any]] = {"random": RandomPlayer}
 
@@ -45,6 +47,14 @@ def load_player(spec: str, *, generation: int | None = None, **kwargs: Any) -> P
         except Exception as e:  # __slots__, frozen dataclass, vlastiti __setattr__
             raise _greska(spec, f"ne može se postaviti generation: {e}") from e
     return igrac
+
+
+def obs_mode_of(player: Player) -> str:
+    """Oblik opažanja koji igrač traži: atribut `obs_mode` ("dict" ili "flat"), zadano "dict"."""
+    oblik = getattr(player, "obs_mode", "dict")
+    if oblik not in OBS_MODES:
+        raise PlayerSpecError(f"igrač {player.name}: nepoznat obs_mode {oblik!r} (dict, flat)")
+    return oblik
 
 
 def _napravi(spec: str, tvornica: Callable[..., Any], kwargs: dict[str, Any]) -> Any:
@@ -113,4 +123,4 @@ def _iz_paketa(spec: str, izvor: str) -> ModuleType:
         raise _greska(spec, f"modul se ne može uvesti: {type(e).__name__}: {e}") from e
 
 
-__all__ = ["BatchPlayer", "Player", "load_player"]
+__all__ = ["BatchPlayer", "Player", "load_player", "obs_mode_of"]

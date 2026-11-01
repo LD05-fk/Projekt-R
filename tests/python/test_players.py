@@ -24,7 +24,7 @@ from hypothesis import strategies as st
 from tests.python.fixtures import dummy_player
 from yamb_env import errors, players
 from yamb_env.env import YambEnv
-from yamb_env.players import BatchPlayer, Player, load_player
+from yamb_env.players import BatchPlayer, Player, load_player, obs_mode_of
 from yamb_env.players.builtin import RandomPlayer
 from yamb_env.seeding import game_seed
 
@@ -542,3 +542,40 @@ def test_dummy_iz_datoteke_odigra_partiju(u_korijenu: None) -> None:
     igrac = load_player(f"{DUMMY_PY}:DummyPlayer")
     episode = odigraj(YambEnv(), igrac, game_seed(20261019, 0))
     assert len(episode["actions"]) > 0
+
+
+class _IgracBezObsMode:
+    name = "bez"
+    generation = None
+
+    def act(self, obs: Any, action_mask: Any) -> int:
+        return 0
+
+    def reset(self) -> None:
+        pass
+
+
+class _IgracSObsMode(_IgracBezObsMode):
+    def __init__(self, obs_mode: Any) -> None:
+        self.obs_mode = obs_mode
+
+
+def test_obs_mode_of_bez_atributa_je_dict() -> None:
+    assert obs_mode_of(_IgracBezObsMode()) == "dict"
+    assert obs_mode_of(load_player("random")) == "dict"
+
+
+@pytest.mark.parametrize("oblik", ["dict", "flat"])
+def test_obs_mode_of_cita_atribut(oblik: str) -> None:
+    assert obs_mode_of(_IgracSObsMode(oblik)) == oblik
+
+
+@pytest.mark.parametrize("oblik", ["x", "", "Flat", None, 1])
+def test_obs_mode_of_nepoznat_oblik(oblik: Any) -> None:
+    with pytest.raises(errors.PlayerSpecError) as e:
+        obs_mode_of(_IgracSObsMode(oblik))
+    assert str(e.value) == f"igrač bez: nepoznat obs_mode {oblik!r} (dict, flat)"
+
+
+def test_obs_mode_of_izvezen() -> None:
+    assert "obs_mode_of" in players.__all__

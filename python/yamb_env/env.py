@@ -76,6 +76,15 @@ class YambEnv(gymnasium.Env[Any, int]):
             return self._game.obs_dict()
         return self._game.obs_flat()
 
+    def observe_as(self, obs_mode: str) -> Any:
+        """Opažanje trenutnog stanja u zadanom obliku, neovisno o `obs_mode` okružja."""
+        assert self._game is not None
+        if obs_mode == "dict":
+            return self._game.obs_dict()
+        if obs_mode == "flat":
+            return self._game.obs_flat()
+        raise InvalidConfigError(f"nepoznat obs_mode {obs_mode!r} (dict, flat)")
+
     def _info(self) -> dict[str, Any]:
         """Ključevi `info` koji su uvijek prisutni."""
         assert self._game is not None
