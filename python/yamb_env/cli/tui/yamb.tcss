@@ -1,0 +1,18 @@
+Screen { background: #08080f; color: #eceaf8; align: center middle; }
+#okvir { width: auto; height: auto; }
+#glavni { width: auto; height: auto; }
+#ploca { width: 59; height: 40; }
+#desno { width: 57; height: 40; margin-left: 4; }
+#kockice { height: 9; }
+#kucica { border: round #33325a; padding: 0 1; height: 1fr; background: #11111f; }
+#zadnje, #poruka, #podsjetnik { width: 120; height: 1; }
+#zadnje, #podsjetnik { color: #6f6d92; }
+#naredba { display: none; height: 1; border: none; padding: 0; width: 120; }
+.-naredba #naredba { display: block; }
+.-naredba #podsjetnik { display: none; }
+#ploca, #kockice {pointer: pointer; }
+PomocScreen { align: center middle; background: #08080f 85%; }
+PomocScreen > Static {
+    width: auto; max-width: 100; height: auto;
+    background: #11111f; border: round #33325a; padding: 1 2;
+}

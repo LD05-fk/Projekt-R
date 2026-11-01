@@ -12,6 +12,7 @@ dependencies = [
     "gymnasium>=1.4.0",
     "numpy>=2.5.4",
     "rich>=15.0.0",
+    "textual>=8.2.8",
     "typer>=0.27.3",
 ]
 
@@ -26,6 +27,7 @@ dev = [
     "mypy>=1.18",
     "pytest-cov>=7",
     "hypothesis>=6.140",
+    "pytest-asyncio>=1.4.1",
 ]
 
 [tool.maturin]
@@ -37,6 +39,7 @@ module-name = "yamb_env._core"
 testpaths = ["tests/python"]
 # neovisna referenca pravila (ENV-01-TEST) uvozi se kao `import yamb_ref`
 pythonpath = ["tests/reference"]
+asyncio_mode = "auto"
 
 [tool.ruff]
 line-length = 100
