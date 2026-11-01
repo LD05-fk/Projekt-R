@@ -489,3 +489,50 @@ def test_registracija_pri_uvozu() -> None:
     assert "Yamb-v1" in gymnasium.registry
     assert gymnasium.registry["Yamb-v1"].entry_point == "yamb_env.env:YambEnv"
     assert yamb_env.YambEnv is YambEnv
+
+
+@pytest.mark.parametrize("obs_mode_okruzja", ["dict", "flat"])
+@pytest.mark.parametrize("trazeni", ["dict", "flat"])
+def test_observe_as_jednako_obs_okruzja(obs_mode_okruzja: str, trazeni: str) -> None:
+    # isti seed i iste akcije: observe_as(x) mora dati isto što i obs okružja s obs_mode=x
+    env = YambEnv(obs_mode=obs_mode_okruzja)
+    ref = YambEnv(obs_mode=trazeni)
+    env.reset(seed=42)
+    ref_obs, ref_info = ref.reset(seed=42)
+    assert jednako(env.observe_as(trazeni), ref_obs)
+    rng = np.random.default_rng(5)
+    for _ in range(30):
+        a = int(rng.choice(np.flatnonzero(ref_info["action_mask"])))
+        _, _, gotovo, _, _ = env.step(a)
+        ref_obs, _, _, _, ref_info = ref.step(a)
+        assert jednako(env.observe_as(trazeni), ref_obs)
+        if gotovo:
+            break
+
+
+def test_observe_as_flat_oblik() -> None:
+    env = YambEnv()
+    env.reset(seed=1)
+    v = env.observe_as("flat")
+    assert v.shape == (164,)
+    assert v.dtype == np.float32
+
+
+def test_observe_as_ne_mijenja_stanje() -> None:
+    env = YambEnv()
+    obs, _ = env.reset(seed=3)
+    env.observe_as("flat")
+    assert jednako(env.observe_as("dict"), obs)
+
+
+@pytest.mark.parametrize("oblik", ["x", "", "Flat", None, 1])
+def test_observe_as_nepoznat_oblik(oblik: Any) -> None:
+    env = YambEnv()
+    env.reset(seed=1)
+    with pytest.raises(errors.InvalidConfigError):
+        env.observe_as(oblik)
+
+
+def test_observe_as_prije_reset() -> None:
+    with pytest.raises(AssertionError):
+        YambEnv().observe_as("dict")
