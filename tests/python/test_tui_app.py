@@ -336,26 +336,15 @@ async def test_ctrl_c_izlazi_odmah() -> None:
     assert app.return_value == Ishod(app.igra.seed, 0, "ctrl+c")
 
 
-# --- cijela partija samo tipkama ---
+# --- kraj partije ---
 
 
-def tipke_cijele_partije(seed: int) -> tuple[list[str], int]:
-    """Tipke koje odigraju cijelu nasumičnu partiju iz YambEnv i njezin ukupni rezultat."""
-    akcije, ukupno_env = igra_u_envu(seed, True)
-
-    # kursor mijenjaju samo strelice, pa se tipke cijele partije mogu složiti unaprijed
-    tipke = []
-    kursor = (2, 0)
+def odigraj_u_modelu(app: YambApp, akcije: list[int]) -> None:
+    """Odigra akcije izravno na modelu: partija tipkama traje oko 95 s, ovako ispod sekunde."""
+    rezultat = None
     for akcija in akcije:
-        tipke += tipke_za_akciju(akcija, kursor)
-        d = decode(akcija)
-        if d.kind == "write":
-            assert d.col is not None and d.row is not None
-            kursor = (d.col, d.row)
-        elif d.kind == "announce":
-            assert d.row is not None
-            kursor = (kursor[0], d.row)
-    return tipke, ukupno_env
+        rezultat = app.igra._korak(akcija)
+    app.obradi(rezultat)
 
 
 @pytest.mark.parametrize(
@@ -366,11 +355,12 @@ def tipke_cijele_partije(seed: int) -> tuple[list[str], int]:
 async def test_enter_u_polju_za_ime_ne_izvrsava_ime_kao_naredbu(tipke_imena: list[str]) -> None:
     """Ime "q" ili "?" ne smije prekinuti partiju ni otvoriti pomoć iznad ekrana kraja."""
     seed = 5
-    tipke, ukupno_env = tipke_cijele_partije(seed)
+    akcije, ukupno_env = igra_u_envu(seed, True)
 
     app = YambApp(seed, False)
     async with app.run_test(size=VELICINA) as pilot:
-        await pilot.press(*tipke)
+        odigraj_u_modelu(app, akcije)
+        await pilot.pause()
         assert isinstance(app.screen, KrajScreen)
 
         await pilot.press(*tipke_imena, "enter")
@@ -386,10 +376,27 @@ async def test_enter_u_polju_za_ime_ne_izvrsava_ime_kao_naredbu(tipke_imena: lis
     assert app.return_value == Ishod(seed, ukupno_env, "kraj")
 
 
+# --- cijela partija samo tipkama ---
+
+
+@pytest.mark.sporo
 async def test_cijela_partija_tipkama() -> None:
     """Svaki potez nasumične partije iz YambEnv preveden u tipke; kraj je Ishod "kraj"."""
     seed = 5
-    tipke, ukupno_env = tipke_cijele_partije(seed)
+    akcije, ukupno_env = igra_u_envu(seed, True)
+
+    # kursor mijenjaju samo strelice, pa se tipke cijele partije mogu složiti unaprijed
+    tipke = []
+    kursor = (2, 0)
+    for akcija in akcije:
+        tipke += tipke_za_akciju(akcija, kursor)
+        d = decode(akcija)
+        if d.kind == "write":
+            assert d.col is not None and d.row is not None
+            kursor = (d.col, d.row)
+        elif d.kind == "announce":
+            assert d.row is not None
+            kursor = (kursor[0], d.row)
 
     app = YambApp(seed, False)
     async with app.run_test(size=VELICINA) as pilot:
