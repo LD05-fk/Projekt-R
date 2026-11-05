@@ -16,27 +16,29 @@ from yamb_env.cli.tui import boje
 from yamb_env.cli.tui.podaci import Rekord, dodaj, mjesto, normaliziraj_ime
 
 ZNAMENKE = {
-    "0": ("█▀█", "█▄█"),
-    "1": (" █ ", "▄█▄"),
-    "2": ("▀▀█", "█▄▄"),
-    "3": ("▀▀█", "▄▄█"),
-    "4": ("█ █", "▀▀█"),
-    "5": ("█▀▀", "▄▄█"),
-    "6": ("█▀▀", "█▄█"),
-    "7": ("▀▀█", "  █"),
-    "8": ("█▀█", "█▀█"),
-    "9": ("█▀█", "▀▀█"),
+    "0": ("█▀█", "█ █", "▀▀▀"),
+    "1": ("▀█ ", " █ ", "▀▀▀"),
+    "2": ("▀▀█", "█▀▀", "▀▀▀"),
+    "3": ("▀▀█", "▀▀█", "▀▀▀"),
+    "4": ("█ █", "▀▀█", "  ▀"),
+    "5": ("█▀▀", "▀▀█", "▀▀▀"),
+    "6": ("█▀▀", "█▀█", "▀▀▀"),
+    "7": ("▀▀█", " █ ", " ▀ "),
+    "8": ("█▀█", "█▀█", "▀▀▀"),
+    "9": ("█▀█", "▀▀█", "▀▀▀"),
 }
 
 
 def velike_znamenke(broj: int) -> Text:
-    gore = []
-    dolje = []
+    redovi: list[list[str]] = [[], [], []]
     for znamenka in str(broj):
-        gornji_red, donji_red = ZNAMENKE[znamenka]
-        gore.append(gornji_red)
-        dolje.append(donji_red)
-    return Text("\n".join([" ".join(gore), " ".join(dolje)]), style=f"bold {boje.BODOVI}")
+        for red, dio in zip(redovi, ZNAMENKE[znamenka], strict=True):
+            red.append(dio)
+
+    linije = []
+    for red in redovi:
+        linije.append(" ".join(red))
+    return Text("\n".join(linije), style=f"bold {boje.BODOVI}")
 
 
 class KrajScreen(ModalScreen[str]):
