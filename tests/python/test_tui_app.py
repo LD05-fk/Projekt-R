@@ -339,9 +339,8 @@ async def test_ctrl_c_izlazi_odmah() -> None:
 # --- cijela partija samo tipkama ---
 
 
-async def test_cijela_partija_tipkama() -> None:
-    """Svaki potez nasumične partije iz YambEnv preveden u tipke; kraj je Ishod "kraj"."""
-    seed = 5
+def tipke_cijele_partije(seed: int) -> tuple[list[str], int]:
+    """Tipke koje odigraju cijelu nasumičnu partiju iz YambEnv i njezin ukupni rezultat."""
     akcije, ukupno_env = igra_u_envu(seed, True)
 
     # kursor mijenjaju samo strelice, pa se tipke cijele partije mogu složiti unaprijed
@@ -356,6 +355,41 @@ async def test_cijela_partija_tipkama() -> None:
         elif d.kind == "announce":
             assert d.row is not None
             kursor = (kursor[0], d.row)
+    return tipke, ukupno_env
+
+
+@pytest.mark.parametrize(
+    "tipke_imena",
+    [["l", "u", "k", "a"], ["q"], ["question_mark"]],
+    ids=["luka", "q", "upitnik"],
+)
+async def test_enter_u_polju_za_ime_ne_izvrsava_ime_kao_naredbu(tipke_imena: list[str]) -> None:
+    """Ime "q" ili "?" ne smije prekinuti partiju ni otvoriti pomoć iznad ekrana kraja."""
+    seed = 5
+    tipke, ukupno_env = tipke_cijele_partije(seed)
+
+    app = YambApp(seed, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press(*tipke)
+        assert isinstance(app.screen, KrajScreen)
+
+        await pilot.press(*tipke_imena, "enter")
+
+        assert isinstance(app.screen, KrajScreen)
+        assert not app.screen.upis_imena
+        kraj_ekrana = [e for e in app.screen_stack if isinstance(e, KrajScreen)]
+        assert len(kraj_ekrana) == 1
+        assert not any(isinstance(e, PomocScreen) for e in app.screen_stack)
+
+        await pilot.press("q")
+
+    assert app.return_value == Ishod(seed, ukupno_env, "kraj")
+
+
+async def test_cijela_partija_tipkama() -> None:
+    """Svaki potez nasumične partije iz YambEnv preveden u tipke; kraj je Ishod "kraj"."""
+    seed = 5
+    tipke, ukupno_env = tipke_cijele_partije(seed)
 
     app = YambApp(seed, False)
     async with app.run_test(size=VELICINA) as pilot:

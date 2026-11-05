@@ -130,6 +130,8 @@ class KrajScreen(ModalScreen[str]):
                 element.styles.visibility = "hidden"
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        # Zaustavi poruku: inače je dobije i YambApp.on_input_submitted i ime izvrši kao naredbu.
+        event.stop()
         self.spremi_ime(event.value)
 
     def on_key(self, event: events.Key) -> None:
