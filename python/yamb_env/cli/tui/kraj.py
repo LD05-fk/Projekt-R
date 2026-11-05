@@ -99,7 +99,7 @@ class KrajScreen(ModalScreen[str]):
             yield Static(velike_znamenke(self.ukupno), id="rezultat")
 
             if self.upis_imena:
-                yield Static("UPIŠI IME I PREZIME")
+                yield Static("UPIŠI IME I PREZIME", id="upis_natpis")
                 yield Static("▶", id="strelica")
                 yield Input(id="ime", max_length=20, value=self.zadnje_ime)
 
@@ -149,6 +149,7 @@ class KrajScreen(ModalScreen[str]):
 
         self.post_message(self.Spremi(self.rekordi, ime))
 
+        self.query_one("#upis_natpis").styles.display = "none"
         self.query_one("#strelica").styles.display = "none"
         self.query_one("#ime").styles.display = "none"
         prikaz = self.query_one("#tablica", Static)

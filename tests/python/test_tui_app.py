@@ -367,6 +367,7 @@ async def test_enter_u_polju_za_ime_ne_izvrsava_ime_kao_naredbu(tipke_imena: lis
 
         assert isinstance(app.screen, KrajScreen)
         assert not app.screen.upis_imena
+        assert not app.screen.query_one("#upis_natpis").display
         kraj_ekrana = [e for e in app.screen_stack if isinstance(e, KrajScreen)]
         assert len(kraj_ekrana) == 1
         assert not any(isinstance(e, PomocScreen) for e in app.screen_stack)

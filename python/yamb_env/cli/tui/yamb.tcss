@@ -16,3 +16,11 @@ PomocScreen > Static {
     width: auto; max-width: 100; height: auto;
     background: #11111f; border: round #33325a; padding: 1 2;
 }
+KrajScreen { align: center middle; background: #08080f 85%; }
+#kraj {
+    width: 76; height: auto;
+    background: #11111f; border: round #33325a; padding: 1 2;
+}
+#rezultat, #tablica { margin-top: 1; }
+#upis_natpis { margin-top: 1; }
+#ime { width: 26; }
