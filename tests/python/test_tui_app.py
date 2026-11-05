@@ -5,6 +5,7 @@ stanje se provjerava preko `app.igra` (model) i `app.return_value` (Ishod). Anim
 isključene da testovi budu brzi i određeni.
 """
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -14,6 +15,7 @@ from yamb_env.actions import decode
 from yamb_env.cli.tui import raspored
 from yamb_env.cli.tui.app import Ishod, PomocScreen, YambApp
 from yamb_env.cli.tui.kockice import Kockice
+from yamb_env.cli.tui.kraj import KrajScreen
 from yamb_env.cli.tui.ploca import Ploca
 from yamb_env.env import YambEnv
 
@@ -21,8 +23,10 @@ VELICINA = (120, 46)
 
 
 @pytest.fixture(autouse=True)
-def bez_animacija(monkeypatch: pytest.MonkeyPatch) -> None:
+def bez_animacija(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("TEXTUAL_ANIMATIONS", "none")
+    # rekordi i postavke idu u privremenu mapu, ne u pravu mapu podataka
+    monkeypatch.setenv("YAMB_DATA_DIR", str(tmp_path))
 
 
 def pomak_polja(c: int, y_polja: int = 0) -> tuple[int, int]:
@@ -292,6 +296,8 @@ async def test_naredba_q_u_retku_prekida_partiju() -> None:
     app = YambApp(42, False)
     async with app.run_test(size=VELICINA) as pilot:
         await pilot.press("colon", "q", "enter")
+        assert isinstance(app.screen, KrajScreen)
+        await pilot.press("q")
     assert app.return_value == Ishod(app.igra.seed, 0, "prekid")
 
 
@@ -316,6 +322,8 @@ async def test_q_prekida_partiju_s_ishodom() -> None:
     async with app.run_test(size=VELICINA) as pilot:
         await pilot.press("enter")  # nešto upiši da ukupno nije nula
         ukupno = app.igra.ukupno()
+        await pilot.press("q")
+        assert isinstance(app.screen, KrajScreen)
         await pilot.press("q")
     assert app.return_value == Ishod(app.igra.seed, ukupno, "prekid")
     assert app.return_value.seed == app.igra.seed
@@ -353,6 +361,9 @@ async def test_cijela_partija_tipkama() -> None:
     async with app.run_test(size=VELICINA) as pilot:
         await pilot.press(*tipke)
         assert app.igra.gotovo
+        assert isinstance(app.screen, KrajScreen)
+        await pilot.press("escape")  # rezultat je prvi rekord: Esc sprema anonimno ime
+        await pilot.press("q")
 
     ishod: Any = app.return_value
     assert ishod == Ishod(seed, ukupno_env, "kraj")

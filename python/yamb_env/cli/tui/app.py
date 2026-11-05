@@ -1,6 +1,6 @@
 """Aplikacija sučelja v2: spaja model, widgete i tipke."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from rich.text import Text
 from textual import events
@@ -13,9 +13,19 @@ from textual.widgets import Input, Static
 from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import boje
 from yamb_env.cli.tui.kockice import Kockice
+from yamb_env.cli.tui.kraj import KrajScreen
 from yamb_env.cli.tui.kucica import Kucica
 from yamb_env.cli.tui.model import Igra, Upis
 from yamb_env.cli.tui.ploca import Ploca
+from yamb_env.cli.tui.podaci import (
+    ANONIMNO,
+    Postavke,
+    Rekord,
+    spremi_postavke,
+    spremi_rekorde,
+    ucitaj_postavke,
+    ucitaj_rekorde,
+)
 
 
 @dataclass(frozen=True)
@@ -79,8 +89,12 @@ class YambApp(App[Ishod]):
 
     def __init__(self, seed: int | None, unsorted: bool, tutorial: bool = False) -> None:
         super().__init__()
+        self.unsorted = unsorted
         self.igra = Igra(seed, unsorted)
         self.tutorial = tutorial
+        self.rekordi: list[Rekord] = []
+        self.postavke = Postavke()
+        self.prekinuto = False
 
     def compose(self) -> ComposeResult:
         with Vertical(id="okvir"):
@@ -98,6 +112,14 @@ class YambApp(App[Ishod]):
     def on_mount(self) -> None:
         self.query_one("#podsjetnik", Static).update(": naredba · ? pomoć")
         self.osvjezi()
+
+        self.rekordi, poruka_rekordi = ucitaj_rekorde()
+        self.postavke, poruka_postavke = ucitaj_postavke()
+
+        if poruka_rekordi is not None:
+            self.javi(poruka_rekordi)
+        if poruka_postavke is not None:
+            self.javi(poruka_postavke)
 
     def osvjezi(self) -> None:
         """Nakon svake promjene: zaglavlje, ploča, kockice, kućica i Zadnje."""
@@ -155,7 +177,7 @@ class YambApp(App[Ishod]):
         self.osvjezi()
 
         if isinstance(rezultat, Upis) and rezultat.kraj:
-            self.exit(Ishod(self.igra.seed, self.igra.ukupno(), "kraj"))
+            self.pokazi_kraj(False)
 
     def action_pomak(self, dx: int, dy: int) -> None:
         # Binding "up" poziva action_pomak(0, -1): Textual sam pročita argumente iz teksta.
@@ -187,7 +209,7 @@ class YambApp(App[Ishod]):
         self.action_baci()
 
     def action_prekid(self) -> None:
-        self.exit(Ishod(self.igra.seed, self.igra.ukupno(), "prekid"))
+        self.pokazi_kraj(True)
 
     def action_izlaz_odmah(self) -> None:
         self.exit(Ishod(self.igra.seed, self.igra.ukupno(), "ctrl+c"))
@@ -222,3 +244,47 @@ class YambApp(App[Ishod]):
 
     def action_pomoc(self) -> None:
         self.push_screen(PomocScreen())
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Dok je otvoren ekran kraja, tipke igre (razmak, strelice, ...) ne rade na ploči."""
+        if isinstance(self.screen, KrajScreen) and action != "izlaz_odmah":
+            return False
+        return True
+
+    def pokazi_kraj(self, prekinuto: bool) -> None:
+        self.prekinuto = prekinuto
+
+        ekran = KrajScreen(
+            self.igra.ukupno(), self.igra.seed, prekinuto, self.rekordi, self.postavke.zadnje_ime
+        )
+
+        self.push_screen(ekran, self.nakon_kraja)
+
+    def on_kraj_screen_spremi(self, poruka: KrajScreen.Spremi) -> None:
+        self.rekordi = poruka.rekordi
+        spremi_rekorde(self.rekordi)
+
+        if poruka.ime != ANONIMNO:
+            self.postavke = replace(self.postavke, zadnje_ime=poruka.ime)
+            spremi_postavke(self.postavke)
+
+    def nakon_kraja(self, izbor: str | None) -> None:
+        if izbor == "nova":
+            self.nova_partija(None)
+        elif izbor == "ista":
+            self.nova_partija(self.igra.seed)
+        elif izbor == "izlaz":
+            if self.prekinuto:
+                kako = "prekid"
+            else:
+                kako = "kraj"
+            self.exit(Ishod(self.igra.seed, self.igra.ukupno(), kako))
+
+    def nova_partija(self, seed: int | None) -> None:
+        self.igra = Igra(seed, self.unsorted)
+
+        self.query_one(Ploca).igra = self.igra
+        self.query_one(Kockice).igra = self.igra
+
+        self.javi(None)
+        self.osvjezi()
