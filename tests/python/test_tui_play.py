@@ -4,6 +4,7 @@ CliRunner nije terminal, pa `yamb play` uvijek bira staro sučelje. Dio koji pok
 (`_igraj_tui`) ispituje se tako da se `YambApp.run` zamijeni funkcijom koja vraća zadani Ishod.
 """
 
+import sys
 from typing import Any
 
 import pytest
@@ -40,6 +41,23 @@ def test_bez_terminala_koristi_staro_sucelje() -> None:
     rez = RUNNER.invoke(app, ["play", "--seed", "42"], input="q\n")
     assert rez.exit_code == 0
     assert "Partija prekinuta (seed 42)." in rez.output
+
+
+def test_u_terminalu_zastavica_tutorial_stize_do_aplikacije(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """U pravom terminalu `yamb play --tutorial` pokreće sučelje v2 s tutorialom."""
+    pokrenute = []
+
+    def lazni_run(self: YambApp, *args: Any, **kwargs: Any) -> Ishod:
+        pokrenute.append(self.tutorial)
+        return Ishod(42, 0, "kraj")
+
+    monkeypatch.setattr(YambApp, "run", lazni_run)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    play.play(seed=42, tutorial=True)
+    assert pokrenute == [True]
 
 
 # --- ispis nakon izlaska iz sučelja v2 ---

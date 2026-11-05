@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from textual.widgets import Static
 
 from yamb_env.actions import decode
 from yamb_env.cli.tui import raspored
@@ -17,6 +18,8 @@ from yamb_env.cli.tui.app import Ishod, PomocScreen, YambApp
 from yamb_env.cli.tui.kockice import Kockice
 from yamb_env.cli.tui.kraj import KrajScreen
 from yamb_env.cli.tui.ploca import Ploca
+from yamb_env.cli.tui.podaci import Postavke, spremi_postavke, ucitaj_postavke
+from yamb_env.cli.tui.tutorial import TutorialScreen, stranica
 from yamb_env.env import YambEnv
 
 VELICINA = (120, 46)
@@ -27,6 +30,7 @@ def bez_animacija(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("TEXTUAL_ANIMATIONS", "none")
     # rekordi i postavke idu u privremenu mapu, ne u pravu mapu podataka
     monkeypatch.setenv("YAMB_DATA_DIR", str(tmp_path))
+    (tmp_path / "postavke.json").write_text('{"verzija": 1, "tutorial_viden": true}')
 
 
 def pomak_polja(c: int, y_polja: int = 0) -> tuple[int, int]:
@@ -299,6 +303,66 @@ async def test_naredba_q_u_retku_prekida_partiju() -> None:
         assert isinstance(app.screen, KrajScreen)
         await pilot.press("q")
     assert app.return_value == Ishod(app.igra.seed, 0, "prekid")
+
+
+# --- tutorial ---
+
+
+@pytest.mark.parametrize(
+    "tipke",
+    [["escape"], ["right", "right", "enter"]],
+    ids=["esc", "zadnji_ekran"],
+)
+async def test_prvi_start_pokaze_tutorial_i_zapamti_da_je_viden(tipke: list[str]) -> None:
+    """Zatvaranje na oba načina zapiše `tutorial_viden`, a ostale postavke ostaju."""
+    spremi_postavke(Postavke(zadnje_ime="ANA"))
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        assert isinstance(app.screen, TutorialScreen)
+        await pilot.press(*tipke)
+        assert not isinstance(app.screen, TutorialScreen)
+    postavke, _ = ucitaj_postavke()
+    assert postavke == Postavke(zadnje_ime="ANA", tutorial_viden=True)
+
+
+async def test_navigacija_kroz_ekrane_tutoriala() -> None:
+    """`--tutorial` otvara i viđen tutorial; ← ne ide ispod prvog, klik na zadnjem zatvara."""
+    app = YambApp(42, False, tutorial=True)
+    async with app.run_test(size=VELICINA) as pilot:
+        assert isinstance(app.screen, TutorialScreen)
+        tekst = app.screen.query_one("#tutorial", Static)
+        for tipka, ekran in [("left", 0), ("right", 1), ("enter", 2), ("left", 1), ("space", 2)]:
+            await pilot.press(tipka)
+            assert tekst.content == stranica(ekran)
+        await pilot.click()
+        assert not isinstance(app.screen, TutorialScreen)
+
+
+async def test_tipke_u_tutorialu_ne_diraju_igru() -> None:
+    """T otvara tutorial usred igre, a tipke igre ne prolaze do ploče ni do drugog tutoriala."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("1", "t")
+        assert isinstance(app.screen, TutorialScreen)
+        await pilot.press("2", "n", "q", "t", "enter", "enter", "enter")
+        assert not isinstance(app.screen, TutorialScreen)
+        assert app.igra.zadrzane == [True, False, False, False, False]
+        assert int(app.igra.obs["turn"]) == 0
+        assert int(app.igra.obs["roll"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("i", "naslov", "tocke", "akcija"),
+    [
+        (0, "1/3 · KOCKICE", "● ○ ○", "→/Enter dalje"),
+        (1, "2/3 · PLOČA", "○ ● ○", "→/Enter dalje"),
+        (2, "3/3 · NAJAVA I POMOĆ", "○ ○ ●", "→/Enter igraj!"),
+    ],
+)
+def test_stranica_ima_naslov_i_navigaciju(i: int, naslov: str, tocke: str, akcija: str) -> None:
+    tekst = stranica(i).plain
+    assert tekst.startswith(naslov)
+    assert f"{tocke}   ← natrag · {akcija} · Esc preskoči" in tekst
 
 
 # --- pomoć, izlaz ---
