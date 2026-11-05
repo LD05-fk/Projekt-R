@@ -26,6 +26,7 @@ from yamb_env.cli.tui.podaci import (
     ucitaj_postavke,
     ucitaj_rekorde,
 )
+from yamb_env.cli.tui.tutorial import TutorialScreen
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class YambApp(App[Ishod]):
         Binding("question_mark", "pomoc", show=False),
         Binding("q", "prekid", show=False),
         Binding("ctrl+c", "izlaz_odmah", show=False, priority=True),
+        Binding("t", "tutorial", show=False),
     ]
 
     def __init__(self, seed: int | None, unsorted: bool, tutorial: bool = False) -> None:
@@ -120,6 +122,8 @@ class YambApp(App[Ishod]):
             self.javi(poruka_rekordi)
         if poruka_postavke is not None:
             self.javi(poruka_postavke)
+        if self.tutorial or not self.postavke.tutorial_viden:
+            self.action_tutorial()
 
     def osvjezi(self) -> None:
         """Nakon svake promjene: zaglavlje, ploča, kockice, kućica i Zadnje."""
@@ -288,3 +292,11 @@ class YambApp(App[Ishod]):
 
         self.javi(None)
         self.osvjezi()
+
+    def action_tutorial(self) -> None:
+        self.push_screen(TutorialScreen(), self.nakon_tutoriala)
+
+    def nakon_tutoriala(self, _: None) -> None:
+        if not self.postavke.tutorial_viden:
+            self.postavke = replace(self.postavke, tutorial_viden=True)
+            spremi_postavke(self.postavke)

@@ -24,3 +24,5 @@ KrajScreen { align: center middle; background: #08080f 85%; }
 #rezultat, #tablica { margin-top: 1; }
 #upis_natpis { margin-top: 1; }
 #ime { width: 26; }
+TutorialScreen { align: center middle; background: #08080f 85%; }
+#tutorial { width: 70; height: auto; border: round #33325a; background: #08080f; padding: 1 3; }
