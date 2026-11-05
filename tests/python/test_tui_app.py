@@ -5,6 +5,7 @@ stanje se provjerava preko `app.igra` (model) i `app.return_value` (Ishod). Anim
 isključene da testovi budu brzi i određeni.
 """
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -14,6 +15,7 @@ from yamb_env.actions import decode
 from yamb_env.cli.tui import raspored
 from yamb_env.cli.tui.app import Ishod, PomocScreen, YambApp
 from yamb_env.cli.tui.kockice import Kockice
+from yamb_env.cli.tui.kraj import KrajScreen
 from yamb_env.cli.tui.ploca import Ploca
 from yamb_env.env import YambEnv
 
@@ -21,8 +23,10 @@ VELICINA = (120, 46)
 
 
 @pytest.fixture(autouse=True)
-def bez_animacija(monkeypatch: pytest.MonkeyPatch) -> None:
+def bez_animacija(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("TEXTUAL_ANIMATIONS", "none")
+    # rekordi i postavke idu u privremenu mapu, ne u pravu mapu podataka
+    monkeypatch.setenv("YAMB_DATA_DIR", str(tmp_path))
 
 
 def pomak_polja(c: int, y_polja: int = 0) -> tuple[int, int]:
@@ -292,6 +296,8 @@ async def test_naredba_q_u_retku_prekida_partiju() -> None:
     app = YambApp(42, False)
     async with app.run_test(size=VELICINA) as pilot:
         await pilot.press("colon", "q", "enter")
+        assert isinstance(app.screen, KrajScreen)
+        await pilot.press("q")
     assert app.return_value == Ishod(app.igra.seed, 0, "prekid")
 
 
@@ -317,6 +323,8 @@ async def test_q_prekida_partiju_s_ishodom() -> None:
         await pilot.press("enter")  # nešto upiši da ukupno nije nula
         ukupno = app.igra.ukupno()
         await pilot.press("q")
+        assert isinstance(app.screen, KrajScreen)
+        await pilot.press("q")
     assert app.return_value == Ishod(app.igra.seed, ukupno, "prekid")
     assert app.return_value.seed == app.igra.seed
 
@@ -328,9 +336,51 @@ async def test_ctrl_c_izlazi_odmah() -> None:
     assert app.return_value == Ishod(app.igra.seed, 0, "ctrl+c")
 
 
+# --- kraj partije ---
+
+
+def odigraj_u_modelu(app: YambApp, akcije: list[int]) -> None:
+    """Odigra akcije izravno na modelu: partija tipkama traje oko 95 s, ovako ispod sekunde."""
+    rezultat = None
+    for akcija in akcije:
+        rezultat = app.igra._korak(akcija)
+    app.obradi(rezultat)
+
+
+@pytest.mark.parametrize(
+    "tipke_imena",
+    [["l", "u", "k", "a"], ["q"], ["question_mark"]],
+    ids=["luka", "q", "upitnik"],
+)
+async def test_enter_u_polju_za_ime_ne_izvrsava_ime_kao_naredbu(tipke_imena: list[str]) -> None:
+    """Ime "q" ili "?" ne smije prekinuti partiju ni otvoriti pomoć iznad ekrana kraja."""
+    seed = 5
+    akcije, ukupno_env = igra_u_envu(seed, True)
+
+    app = YambApp(seed, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        odigraj_u_modelu(app, akcije)
+        await pilot.pause()
+        assert isinstance(app.screen, KrajScreen)
+
+        await pilot.press(*tipke_imena, "enter")
+
+        assert isinstance(app.screen, KrajScreen)
+        assert not app.screen.upis_imena
+        assert not app.screen.query_one("#upis_natpis").display
+        kraj_ekrana = [e for e in app.screen_stack if isinstance(e, KrajScreen)]
+        assert len(kraj_ekrana) == 1
+        assert not any(isinstance(e, PomocScreen) for e in app.screen_stack)
+
+        await pilot.press("q")
+
+    assert app.return_value == Ishod(seed, ukupno_env, "kraj")
+
+
 # --- cijela partija samo tipkama ---
 
 
+@pytest.mark.sporo
 async def test_cijela_partija_tipkama() -> None:
     """Svaki potez nasumične partije iz YambEnv preveden u tipke; kraj je Ishod "kraj"."""
     seed = 5
@@ -353,6 +403,9 @@ async def test_cijela_partija_tipkama() -> None:
     async with app.run_test(size=VELICINA) as pilot:
         await pilot.press(*tipke)
         assert app.igra.gotovo
+        assert isinstance(app.screen, KrajScreen)
+        await pilot.press("escape")  # rezultat je prvi rekord: Esc sprema anonimno ime
+        await pilot.press("q")
 
     ishod: Any = app.return_value
     assert ishod == Ishod(seed, ukupno_env, "kraj")
