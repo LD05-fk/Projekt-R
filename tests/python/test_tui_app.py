@@ -13,13 +13,16 @@ import pytest
 from textual.widgets import Static
 
 from yamb_env.actions import decode
+from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import raspored
 from yamb_env.cli.tui.app import Ishod, PomocScreen, YambApp
 from yamb_env.cli.tui.kockice import Kockice
 from yamb_env.cli.tui.kraj import KrajScreen
+from yamb_env.cli.tui.model import Igra, Upis
 from yamb_env.cli.tui.ploca import Ploca
 from yamb_env.cli.tui.podaci import Postavke, spremi_postavke, ucitaj_postavke
 from yamb_env.cli.tui.tutorial import TutorialScreen, stranica
+from yamb_env.cli.tui.yamb_efekt import YambEfektScreen
 from yamb_env.env import YambEnv
 
 VELICINA = (120, 46)
@@ -473,3 +476,128 @@ async def test_cijela_partija_tipkama() -> None:
 
     ishod: Any = app.return_value
     assert ishod == Ishod(seed, ukupno_env, "kraj")
+
+
+# --- animacije i YAMB! efekt (CLI-01-FE5) ---
+# Upis yamba teško je dobiti igranjem (pet istih u jednom bacanju), pa se `Igra.primarna` zamijeni
+# gotovim `Upis`-om: testira se što aplikacija radi s tim upisom, a ne model.
+
+YAMB_POCETAK_MS = 0.5  # YAMB! se otvara 350 ms nakon upisa
+
+
+def yamb_upis(bodovi: int = 90, kraj: bool = False) -> Upis:
+    return Upis(stupac=2, redak=13, bodovi=bodovi, bonus=False, kraj=kraj)
+
+
+async def upisi(app: YambApp, pilot: Any, monkeypatch: pytest.MonkeyPatch, upis: Upis) -> None:
+    """Enter upiše `upis` (model ga vrati umjesto pravog upisa), pa čeka da prođe odgoda 0,35 s."""
+    monkeypatch.setattr(app.igra, "primarna", lambda: upis)
+    await pilot.press("enter")
+    await pilot.pause(YAMB_POCETAK_MS)
+
+
+async def test_yamb_otvara_efekt_a_tipka_ga_zatvara(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await upisi(app, pilot, monkeypatch, yamb_upis())
+        assert isinstance(app.screen, YambEfektScreen)
+
+        await pilot.press("x")
+        assert not isinstance(app.screen, YambEfektScreen)
+
+
+async def test_yamb_s_nula_bodova_ne_otvara_efekt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prekrižen redak yamb (0 bodova) nije yamb: nagrada se ne smije pojaviti."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await upisi(app, pilot, monkeypatch, yamb_upis(bodovi=0))
+        assert not isinstance(app.screen, YambEfektScreen)
+
+
+async def test_ekran_kraja_dolazi_tek_nakon_yamb_efekta(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ako je yamb bio 56. upis, igrač najprije vidi efekt, a tek onda rezultate."""
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await upisi(app, pilot, monkeypatch, yamb_upis(kraj=True))
+        assert isinstance(app.screen, YambEfektScreen)
+
+        await pilot.press("x")
+        await pilot.pause()
+        assert isinstance(app.screen, KrajScreen)
+
+
+async def test_poruke_najave_i_bonusa() -> None:
+    """Najava u stupcu najava javlja uspjeh ili neuspjeh, a bonus zasebnu poruku."""
+    tris = ROW_LABELS.index("tris")
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA):
+        poruka = app.query_one("#poruka", Static)
+
+        app.poruka_upisa(Upis(stupac=3, redak=tris, bodovi=29, bonus=False, kraj=False))
+        assert str(poruka.render()) == "Najava uspjela: tris +29"
+
+        app.poruka_upisa(Upis(stupac=3, redak=tris, bodovi=0, bonus=False, kraj=False))
+        assert str(poruka.render()) == "✗ Najava nije uspjela: tris 0"
+
+        app.poruka_upisa(Upis(stupac=0, redak=tris, bodovi=20, bonus=True, kraj=False))
+        assert str(poruka.render()) == "BONUS +30 u stupcu dolje!"
+
+
+async def test_brojac_ukupno_stize_tocno_do_novog_zbroja(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uz uključene animacije UKUPNO broji do pravog zbroja (12 koraka po 40 ms)."""
+    monkeypatch.setenv("TEXTUAL_ANIMATIONS", "full")
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("enter")
+        assert app.igra.ukupno() > 0  # inače brojač ne bi imao što brojati
+
+        await pilot.pause(0.8)
+        assert app.prikazano_ukupno == app.igra.ukupno()
+
+
+async def test_brojac_bez_animacija_odmah_pokazuje_zbroj() -> None:
+    app = YambApp(42, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await pilot.press("enter")
+        assert app.prikazano_ukupno == app.igra.ukupno()
+
+
+# --- male animacije ploče: vremena iz §Animacije, bez pokretanja aplikacije ---
+
+
+def ploca_s_efektom(vrsta: str) -> tuple[Ploca, float]:
+    """Ploča s pokrenutim efektom na polju (2, 0); vraća ploču i početak efekta."""
+    ploca = Ploca(Igra(42, False))
+    ploca.pokreni((2, 0), vrsta)
+    return ploca, ploca.efekti[(2, 0)][1]
+
+
+def test_bljesak_ima_dva_bijela_bljeska_po_250_ms(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEXTUAL_ANIMATIONS", "full")
+    ploca, t0 = ploca_s_efektom("bljesak")
+
+    bijelo = []
+    for ms in (0, 300, 600, 800):
+        bijelo.append(ploca.stanje_efekta((2, 0), t0 + ms / 1000)[0])
+    assert bijelo == [True, False, True, False]
+
+    assert ploca.stanje_efekta((2, 0), t0 + 1.05) == (False, 0)
+    assert (2, 0) not in ploca.efekti  # nakon kraja efekt se briše
+
+
+def test_tresenje_pomice_sadrzaj_lijevo_desno_pa_natrag(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEXTUAL_ANIMATIONS", "full")
+    ploca, t0 = ploca_s_efektom("tresi")
+
+    pomaci = []
+    for ms in (10, 100, 190, 300):
+        pomaci.append(ploca.stanje_efekta((2, 0), t0 + ms / 1000)[1])
+    assert pomaci == [-1, 1, 0, 0]
+
+
+def test_animacije_none_ne_pokrecu_efekte_ploce(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEXTUAL_ANIMATIONS", "none")
+    ploca = Ploca(Igra(42, False))
+    ploca.pokreni((2, 0), "bljesak")
+    ploca.pokreni((2, 0), "tresi")
+    assert ploca.efekti == {}

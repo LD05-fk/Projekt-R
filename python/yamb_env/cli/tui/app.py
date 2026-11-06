@@ -1,5 +1,6 @@
 """Aplikacija sučelja v2: spaja model, widgete i tipke."""
 
+import random
 from dataclasses import dataclass, replace
 
 from rich.text import Text
@@ -12,6 +13,7 @@ from textual.widgets import Input, Static
 
 from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import boje
+from yamb_env.cli.tui.efekti import animacije_ukljucene
 from yamb_env.cli.tui.kockice import Kockice
 from yamb_env.cli.tui.kraj import KrajScreen
 from yamb_env.cli.tui.kucica import Kucica
@@ -27,6 +29,8 @@ from yamb_env.cli.tui.podaci import (
     ucitaj_rekorde,
 )
 from yamb_env.cli.tui.tutorial import TutorialScreen
+from yamb_env.cli.tui.yamb_efekt import YambEfektScreen
+from yamb_env.render import STUPCI
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,8 @@ class YambApp(App[Ishod]):
         self.rekordi: list[Rekord] = []
         self.postavke = Postavke()
         self.prekinuto = False
+        self.prikazano_ukupno = 0
+        self.rng = random.Random()
 
     def compose(self) -> ComposeResult:
         with Vertical(id="okvir"):
@@ -141,7 +147,7 @@ class YambApp(App[Ishod]):
             lijevo.append(ROW_LABELS[najavljeno], style=boje.BODOVI)
 
         desno = Text("UKUPNO ")
-        desno.append(str(self.igra.ukupno()), style=boje.BODOVI)
+        desno.append(str(self.prikazano_ukupno), style=boje.BODOVI)
 
         razmak = 120 - len(lijevo) - len(desno)
         zaglavlje = lijevo
@@ -180,8 +186,97 @@ class YambApp(App[Ishod]):
 
         self.osvjezi()
 
-        if isinstance(rezultat, Upis) and rezultat.kraj:
-            self.pokazi_kraj(False)
+        if isinstance(rezultat, Upis):
+            if rezultat.redak == 13 and rezultat.bodovi > 0:
+                self.pokazi_yamb(rezultat)
+            elif rezultat.kraj:
+                self.pokazi_kraj(False)
+
+    def pokazi_yamb(self, rezultat: Upis) -> None:
+        broj = (rezultat.bodovi - 60) // 5
+        podnaslov = Text("YAMB U STUPCU " + STUPCI[rezultat.stupac].upper() + " · ")
+        podnaslov.append(f"+{rezultat.bodovi}", style=boje.BODOVI)
+
+        def nakon_efekta(_: None) -> None:
+            if rezultat.kraj:
+                self.pokazi_kraj(False)
+
+        def otvori() -> None:
+            self.push_screen(YambEfektScreen(podnaslov, broj, self.rng), nakon_efekta)
+
+        self.set_timer(0.35, otvori)
+
+    def obradi_s_animacijom(
+        self, prije: list[int], polje: tuple[int, int], rezultat: Upis | str | None
+    ) -> None:
+        poslije = self.igra.kockice()
+        promijenjene = []
+        for i in range(5):
+            if prije[i] != poslije[i]:
+                promijenjene.append(i)
+        if promijenjene and not isinstance(rezultat, Upis):
+            self.query_one(Kockice).vrti(promijenjene)
+
+        ploca = self.query_one(Ploca)
+        stupac, redak = polje
+        if isinstance(rezultat, str) and int(self.igra.obs["board"][stupac, redak]) == -1:
+            ploca.pokreni(polje, "tresi")
+        if isinstance(rezultat, Upis):
+            mjesto = (rezultat.stupac, rezultat.redak)
+            if rezultat.stupac == 3 and rezultat.bodovi == 0:
+                ploca.pokreni(mjesto, "tresi")
+            else:
+                ploca.pokreni(mjesto, "bljesak")
+
+            if rezultat.bonus:
+                for redak_linije in range(6):
+                    polje_linije = (rezultat.stupac, redak_linije)
+                    ploca.pokreni(polje_linije, "linija", kasnjenje=0.07 * redak_linije)
+            self.pokreni_brojac()
+
+        self.obradi(rezultat)
+
+        if isinstance(rezultat, Upis):
+            self.poruka_upisa(rezultat)
+
+    def poruka_upisa(self, rezultat: Upis) -> None:
+        naziv = ROW_LABELS[rezultat.redak]
+        dobra = False
+
+        if rezultat.stupac == 3:
+            if rezultat.bodovi > 0:
+                self.javi(f"Najava uspjela: {naziv} +{rezultat.bodovi}", dobro=True)
+                dobra = True
+            else:
+                self.javi(f"Najava nije uspjela: {naziv} 0")
+
+        if rezultat.bonus:
+            self.javi(f"BONUS +30 u stupcu {STUPCI[rezultat.stupac]}!", dobro=True)
+            dobra = True
+        if dobra:
+            self.set_timer(2.2, self.obrisi_poruku)
+
+    def obrisi_poruku(self) -> None:
+        self.javi(None)
+
+    def pokreni_brojac(self) -> None:
+        staro = self.prikazano_ukupno
+        novi = self.igra.ukupno()
+        if not animacije_ukljucene():
+            self.prikazano_ukupno = novi
+            return
+
+        koraci = 0
+
+        def korak() -> None:
+            nonlocal koraci
+            koraci = koraci + 1
+            self.prikazano_ukupno = staro + (novi - staro) * koraci // 12
+            self.osvjezi()
+            if koraci == 12:
+                timer.stop()
+
+        timer = self.set_interval(0.04, korak)
 
     def action_pomak(self, dx: int, dy: int) -> None:
         # Binding "up" poziva action_pomak(0, -1): Textual sam pročita argumente iz teksta.
@@ -189,13 +284,22 @@ class YambApp(App[Ishod]):
         self.osvjezi()
 
     def action_primarna(self) -> None:
-        self.obradi(self.igra.primarna())
+        prije = self.igra.kockice()
+        polje = self.igra.kursor
+        rezultat = self.igra.primarna()
+        self.obradi_s_animacijom(prije, polje, rezultat)
 
     def action_zadrzi(self, i: int) -> None:
-        self.obradi(self.igra.zadrzi(i))
+        prije = self.igra.kockice()
+        polje = self.igra.kursor
+        rezultat = self.igra.zadrzi(i)
+        self.obradi_s_animacijom(prije, polje, rezultat)
 
     def action_baci(self) -> None:
-        self.obradi(self.igra.baci())
+        prije = self.igra.kockice()
+        polje = self.igra.kursor
+        rezultat = self.igra.baci()
+        self.obradi_s_animacijom(prije, polje, rezultat)
 
     def action_najavi(self) -> None:
         self.obradi(self.igra.najavi())
@@ -239,7 +343,10 @@ class YambApp(App[Ishod]):
         elif tekst == "q":
             self.action_prekid()
         else:
-            self.obradi(self.igra.naredba(tekst))
+            prije = self.igra.kockice()
+            polje = self.igra.kursor
+            rezultat = self.igra.naredba(tekst)
+            self.obradi_s_animacijom(prije, polje, rezultat)
 
     def on_key(self, event: events.Key) -> None:
         if event.key == "escape" and self.screen.has_class("-naredba"):
@@ -290,6 +397,7 @@ class YambApp(App[Ishod]):
         self.query_one(Ploca).igra = self.igra
         self.query_one(Kockice).igra = self.igra
 
+        self.prikazano_ukupno = 0
         self.javi(None)
         self.osvjezi()
 

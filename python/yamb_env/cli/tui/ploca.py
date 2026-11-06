@@ -11,6 +11,7 @@ from textual.widget import Widget
 from yamb_env import scoring
 from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import boje
+from yamb_env.cli.tui.efekti import animacije_ukljucene
 from yamb_env.cli.tui.model import Igra
 from yamb_env.cli.tui.raspored import OZNAKA, STUPAC, VISINA_POLJA, redci_ploce
 from yamb_env.render import STUPCI
@@ -30,6 +31,7 @@ class Ploca(Widget):
     def __init__(self, igra: Igra) -> None:
         super().__init__(id="ploca")
         self.igra = igra
+        self.efekti: dict[tuple[int, int], tuple[str, float]] = {}
 
     def on_mount(self) -> None:
         self.set_interval(1 / 30, self.refresh)
@@ -39,7 +41,10 @@ class Ploca(Widget):
         obs = self.igra.obs
         kockice = self.igra.kockice()
         z = scoring.column_totals(obs["board"])
-        t = time.monotonic()
+        if animacije_ukljucene():
+            t = time.monotonic()
+        else:
+            t = 0.6
         izlaz = Text()
 
         redci = redci_ploce()
@@ -113,8 +118,16 @@ class Ploca(Widget):
                         if linija == 1:
                             tekst = ""
                         sadrzaj = tekst.rjust(STUPAC - 1) + " "
+                        bijelo, pomak = self.stanje_efekta((c, redak), t)
+                        if pomak == -1:
+                            sadrzaj = sadrzaj[1:] + " "
+                        elif pomak == 1:
+                            sadrzaj = " " + sadrzaj[:-1]
 
-                        if (c, redak) == (kursor_stupac, kursor_redak):
+                        if bijelo:
+                            stil = Style(color=boje.TINTA, bold=True, bgcolor=boje.SVIJETLO)
+                            izlaz.append(sadrzaj, style=stil)
+                        elif (c, redak) == (kursor_stupac, kursor_redak):
                             stil = Style(color=boje.TINTA, bold=True)
                             if moze_upis or moze_najava:
                                 for k, znak in enumerate(sadrzaj):
@@ -152,6 +165,47 @@ class Ploca(Widget):
                 izlaz.append("\n")
 
         return izlaz
+
+    def pokreni(self, polje: tuple[int, int], vrsta: str, kasnjenje: float = 0.0) -> None:
+        """Pokreni efekt "bljesak", "tresi" ili "linija" na polju (stupac, redak)."""
+        if not animacije_ukljucene():
+            return
+
+        self.efekti[polje] = (vrsta, time.monotonic() + kasnjenje)
+
+    def stanje_efekta(self, polje: tuple[int, int], t: float) -> tuple[bool, int]:
+        """Za render: (bijela pozadina?, pomak sadržaja u znakovima) za polje u trenutku t."""
+        if polje not in self.efekti:
+            return (False, 0)
+
+        vrsta, pocetak = self.efekti[polje]
+        proteklo = t - pocetak
+        if proteklo < 0:
+            return (False, 0)
+
+        if vrsta == "bljesak":
+            if proteklo >= 1.0:
+                del self.efekti[polje]
+                return (False, 0)
+            faza = int(proteklo // 0.25)
+            return (faza % 2 == 0, 0)
+
+        if vrsta == "tresi":
+            if proteklo >= 0.27:
+                del self.efekti[polje]
+                return (False, 0)
+            faza = int(proteklo // 0.09)
+            if faza == 0:
+                return (False, -1)
+            if faza == 1:
+                return (False, 1)
+            return (False, 0)
+
+        if proteklo >= 0.9:
+            del self.efekti[polje]
+            return (False, 0)
+        faza = int(proteklo // 0.15)
+        return (faza % 2 == 0, 0)
 
     def celija_na(self, x: int, y: int) -> tuple[int, int] | None:
         """(stupac, redak) polja na položaju (x, y) unutar widgeta, ili None."""
