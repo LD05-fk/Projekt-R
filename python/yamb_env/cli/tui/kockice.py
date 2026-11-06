@@ -1,11 +1,14 @@
 """Widget kockica: pet velikih kockica, gumb BACI i brojač bacanja."""
 
+import random
+
 from rich.text import Text
 from textual import events
 from textual.message import Message
 from textual.widget import Widget
 
 from yamb_env.cli.tui import boje
+from yamb_env.cli.tui.efekti import animacije_ukljucene, velika_kockica
 from yamb_env.cli.tui.model import Igra
 from yamb_env.cli.tui.raspored import SIRINA_KOCKICE
 
@@ -13,32 +16,6 @@ praznina = " " * SIRINA_KOCKICE
 REDAK_GUMBA = 7
 TEKST_GUMBA = " BACI [razmak] "
 SIRINA_REDKA = 5 * SIRINA_KOCKICE + 4
-
-TOCKICE = {
-    1: (4,),
-    2: (0, 8),
-    3: (0, 4, 8),
-    4: (0, 2, 6, 8),
-    5: (0, 2, 4, 6, 8),
-    6: (0, 2, 3, 5, 6, 8),
-}
-
-
-def velika_kockica(v: int) -> list[str]:
-    """Pet redaka velike kockice, npr. za 5: ╭───────╮ │ ●   ● │ │   ●   │ │ ●   ● │ ╰───────╯."""
-    redci = ["╭" + "─" * 7 + "╮"]
-    for m in range(3):
-        znakovi = []
-        for s in range(3):
-            mjesto = m * 3 + s
-            if mjesto in TOCKICE[v]:
-                znakovi.append("●")
-            else:
-                znakovi.append(" ")
-        redak = "│ " + " ".join(znakovi) + " │"
-        redci.append(redak)
-    redci.append("╰" + "─" * 7 + "╯")
-    return redci
 
 
 class Kockice(Widget):
@@ -53,6 +30,7 @@ class Kockice(Widget):
     def __init__(self, igra: Igra) -> None:
         super().__init__(id="kockice")
         self.igra = igra
+        self.vrtnja: dict[int, int] = {}
 
     def render(self) -> Text:
 
@@ -61,9 +39,13 @@ class Kockice(Widget):
 
         for r in range(6):
             for i in range(5):
-                lice = velika_kockica(kockice[i])
+                if i in self.vrtnja:
+                    lice = velika_kockica(self.vrtnja[i])
+                    stil = boje.PRIGUSENO
+                else:
+                    lice = velika_kockica(kockice[i])
+                    stil = ""
                 redci = [praznina] + lice
-                stil = ""
 
                 if self.igra.zadrzane[i]:
                     redci = lice + [praznina]
@@ -97,6 +79,26 @@ class Kockice(Widget):
                 izlaz.append("□")
         izlaz.append(f" {bacanje}/3")
         return izlaz
+
+    def vrti(self, pozicije: list[int]) -> None:
+        """Vrtnja nakon bacanja: kockice s pozicija 6 puta po 65 ms pokažu nasumično lice."""
+        if not pozicije or not animacije_ukljucene():
+            return
+
+        self.koraci_vrtnje = 0
+
+        def korak() -> None:
+            if self.koraci_vrtnje == 6:
+                self.vrtnja = {}
+                timer.stop()
+                self.refresh()
+                return
+            for pozicija in pozicije:
+                self.vrtnja[pozicija] = random.randint(1, 6)
+            self.koraci_vrtnje += 1
+            self.refresh()
+
+        timer = self.set_interval(0.065, korak)
 
     def on_click(self, event: events.Click) -> None:
         if event.y == REDAK_GUMBA and event.x < len(TEKST_GUMBA):

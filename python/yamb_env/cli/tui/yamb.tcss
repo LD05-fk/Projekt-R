@@ -26,3 +26,6 @@ KrajScreen { align: center middle; background: #08080f 85%; }
 #ime { width: 26; }
 TutorialScreen { align: center middle; background: #08080f 85%; }
 #tutorial { width: 70; height: auto; border: round #33325a; background: #08080f; padding: 1 3; }
+YambEfektScreen { align: center middle; background: #08080f; }
+#efekt, #efekt-pod, #efekt-uputa { width: auto; height: auto; content-align: center middle; margin-top: 1; }
+#efekt-uputa { color: #6f6d92; }
