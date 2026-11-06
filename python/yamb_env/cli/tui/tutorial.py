@@ -8,7 +8,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Static
 
 from yamb_env.cli.tui import boje
-from yamb_env.cli.tui.kockice import velika_kockica
+from yamb_env.cli.tui.efekti import velika_kockica
 
 TIPKA = f"{boje.TINTA} on {boje.DOLJE}"
 

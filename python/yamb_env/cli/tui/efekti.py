@@ -63,7 +63,7 @@ def paleta(u: float, boje: tuple[str, ...] = PALETA) -> str:
 def prazna(sirina: int, visina: int) -> Mreza:
     popis = []
     for _ in range(visina):
-        dio = []
+        dio: list[Znak | None] = []
         for _ in range(sirina):
             dio.append(None)
         popis.append(dio)
