@@ -1,6 +1,7 @@
 """Model partije za sučelje v2: YambEnv, kursor i zadržane kockice, bez Textuala."""
 
 from dataclasses import dataclass
+from typing import Any
 
 from yamb_env import scoring
 from yamb_env.actions import STUPCI, announce, decode, reroll, write
@@ -130,6 +131,54 @@ def izracun(redak: int, kockice: list[int]) -> str:
     else:
         dodatak = 60
     return f"{zbroj_kockica} + {dodatak} = {s}"
+
+
+def opis_poteza(obs_prije: dict[str, Any], akcija: int, obs_poslije: dict[str, Any]) -> str:
+    """Rečenica za redak Zadnje, `yamb watch` i poteze protivnika (CLI-03)."""
+    # Maska ponovnog bacanja: uključen bit i znači da se kockica na poziciji i + 1 baca;
+    # npr. maska 17 baca pozicije 1 i 5, a zadržava 2, 3 i 4.
+    d = decode(akcija)
+    if d.kind == "reroll":
+        assert d.mask is not None
+        bacene = 0
+        zadrzane = []
+        for i in range(5):
+            if d.mask & (1 << i):
+                bacene += 1
+            else:
+                vrijednost = int(obs_prije["dice"][i])
+                zadrzane.append(str(vrijednost))
+
+        nove_kockice = []
+        for kockica in obs_poslije["dice"]:
+            nove_kockice.append(str(int(kockica)))
+        nove = " ".join(nove_kockice)
+
+        if not zadrzane:
+            return "bacio sve kockice → " + nove
+
+        if bacene == 1:
+            rijec = "kockicu"
+        elif bacene <= 4:
+            rijec = "kockice"
+        else:
+            rijec = "kockica"
+
+        res = ",".join(zadrzane)
+
+        return f"zadržao {res} · bacio {bacene} {rijec} → {nove}"
+    elif d.kind == "announce":
+        assert d.row is not None
+        return f"najavio {RETCI[d.row]}"
+    else:
+        assert d.col is not None
+        assert d.row is not None
+
+        bodovi = int(obs_poslije["board"][d.col, d.row])
+        ime_retka = RETCI[d.row]
+        ime_stupca = STUPCI[d.col]
+
+        return f"upisao {ime_retka} u {ime_stupca}: {bodovi}"
 
 
 class Igra:
@@ -312,43 +361,21 @@ class Igra:
         prije_obs = self.obs
         prije_zbrojevi = scoring.column_totals(prije_obs["board"])
 
-        self.obs, _, self.gotovo, _, self.info = self.env.step(akcija)
+        self._posalji(akcija)
         d = decode(akcija)
         self.zadrzane = [False] * 5
+        self.zadnje = opis_poteza(prije_obs, akcija, self.obs)
 
-        if d.kind == "reroll":
-            assert d.mask is not None
-            zadrzane = []
-            bacene = 0
-            for i in range(5):
-                # bit i maske postavljen: kockica i je bačena; inače je ostala
-                if d.mask & (1 << i):
-                    bacene += 1
-                else:
-                    zadrzane.append(str(int(prije_obs["dice"][i])))
-
-            nove = " ".join(str(int(x)) for x in self.obs["dice"])
-            if not zadrzane:
-                self.zadnje = "bacio sve kockice → " + nove
-            else:
-                if bacene == 1:
-                    rijec = "kockicu"
-                elif bacene <= 4:
-                    rijec = "kockice"
-                else:
-                    rijec = "kockica"
-                self.zadnje = f"zadržao {','.join(zadrzane)} · bacio {bacene} {rijec} → {nove}"
-            return None
-
-        if d.kind == "announce":
-            assert d.row is not None
-            self.zadnje = f"najavio {RETCI[d.row]}"
+        if d.kind != "write":
             return None
 
         assert d.col is not None and d.row is not None
         bodovi = int(self.obs["board"][d.col, d.row])
         self.zadnji_upis = (d.col, d.row)
-        self.zadnje = f"upisao {RETCI[d.row]} u {STUPCI[d.col]}: {bodovi}"
         poslije = scoring.column_totals(self.obs["board"])
         bonus = prije_zbrojevi[d.col][1] == 0 and poslije[d.col][1] == 30
         return Upis(d.col, d.row, bodovi, bool(bonus), self.gotovo)
+
+    def _posalji(self, akcija: int) -> None:
+        """Pošalji akciju okružju i osvježi obs, info i gotovo (IgraVise je mijenja, CLI-03-FE)."""
+        self.obs, _, self.gotovo, _, self.info = self.env.step(akcija)
