@@ -11,7 +11,6 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
-from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import boje
 from yamb_env.cli.tui.efekti import animacije_ukljucene
 from yamb_env.cli.tui.kockice import Kockice
@@ -30,7 +29,7 @@ from yamb_env.cli.tui.podaci import (
 )
 from yamb_env.cli.tui.tutorial import TutorialScreen
 from yamb_env.cli.tui.yamb_efekt import YambEfektScreen
-from yamb_env.render import STUPCI
+from yamb_env.render import RETCI, STUPCI
 
 
 @dataclass(frozen=True)
@@ -144,7 +143,7 @@ class YambApp(App[Ishod]):
         if najavljeno == -1:
             lijevo.append("-")
         else:
-            lijevo.append(ROW_LABELS[najavljeno], style=boje.BODOVI)
+            lijevo.append(RETCI[najavljeno], style=boje.BODOVI)
 
         desno = Text("UKUPNO ")
         desno.append(str(self.prikazano_ukupno), style=boje.BODOVI)
@@ -240,7 +239,7 @@ class YambApp(App[Ishod]):
             self.poruka_upisa(rezultat)
 
     def poruka_upisa(self, rezultat: Upis) -> None:
-        naziv = ROW_LABELS[rezultat.redak]
+        naziv = RETCI[rezultat.redak]
         dobra = False
 
         if rezultat.stupac == 3:

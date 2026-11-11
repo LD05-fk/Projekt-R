@@ -9,12 +9,11 @@ from textual.message import Message
 from textual.widget import Widget
 
 from yamb_env import scoring
-from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import boje
 from yamb_env.cli.tui.efekti import animacije_ukljucene
 from yamb_env.cli.tui.model import Igra
 from yamb_env.cli.tui.raspored import OZNAKA, STUPAC, VISINA_POLJA, redci_ploce
-from yamb_env.render import STUPCI
+from yamb_env.render import RETCI, STUPCI
 
 OZNAKE_ZBROJEVA = ("zbroj 1–6", "bonus", "srednji", "zbroj donji", "ukupno")
 
@@ -79,7 +78,7 @@ class Ploca(Widget):
                 redak = indeks
                 for linija in range(VISINA_POLJA):
                     if linija == 0:
-                        oznaka = ROW_LABELS[redak]
+                        oznaka = RETCI[redak]
                     else:
                         oznaka = ""
                     izlaz.append(
