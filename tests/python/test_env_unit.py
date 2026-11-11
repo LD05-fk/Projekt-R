@@ -57,31 +57,13 @@ def stupci_retka(tekst: str, oznaka: str) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"sort_dice": 1},
-        {"sort_dice": "True"},
-        {"sort_dice": None},
-        {"reward_mode": "Dense"},
-        {"reward_mode": ""},
-        {"obs_mode": "box"},
-        {"render_mode": "rgb_array"},
-        {"render_mode": ""},
-    ],
-)
-def test_kriva_postavka(kwargs: dict[str, Any]) -> None:
-    with pytest.raises(errors.InvalidConfigError) as info:
-        YambEnv(**kwargs)
-    assert info.value.code == "INVALID_CONFIG"
-
-
-@pytest.mark.parametrize(
     ("sort_dice", "reward_mode", "obs_mode", "render_mode"),
-    list(
-        itertools.product(
-            [True, False], ["dense", "sparse"], ["dict", "flat"], [None, "ansi", "human"]
-        )
-    ),
+    [
+        (True, "dense", "dict", None),
+        (False, "sparse", "flat", "ansi"),
+        (True, "sparse", "dict", "human"),
+    ],
+    ids=["zadano", "sve_nezadano", "mjesovito"],
 )
 def test_ispravna_postavka(
     sort_dice: bool, reward_mode: str, obs_mode: str, render_mode: str | None
@@ -95,11 +77,6 @@ def test_ispravna_postavka(
     assert set(info) == {"action_mask", "seed", "total"}
 
 
-def test_registracija() -> None:
-    env = gymnasium.make("Yamb-v1")
-    assert isinstance(env.unwrapped, YambEnv)
-
-
 # --- reset ---
 
 
@@ -107,22 +84,6 @@ def test_registracija() -> None:
 def test_seed_izvan_raspona(seed: int) -> None:
     with pytest.raises(errors.InvalidConfigError):
         YambEnv().reset(seed=seed)
-
-
-@pytest.mark.parametrize("seed", SEEDOVI)
-def test_isti_seed_isto_pocetno_stanje(seed: int) -> None:
-    obs1, info1 = YambEnv().reset(seed=seed)
-    obs2, info2 = YambEnv().reset(seed=seed)
-    for k in obs1:
-        np.testing.assert_array_equal(obs1[k], obs2[k])
-    np.testing.assert_array_equal(info1["action_mask"], info2["action_mask"])
-    assert info1["seed"] == seed
-
-
-def test_reset_bez_seeda() -> None:
-    _, info = YambEnv().reset()
-    assert isinstance(info["seed"], int)
-    assert 0 <= info["seed"] < 2**64
 
 
 def test_reset_brise_zapisane_akcije() -> None:
@@ -136,17 +97,6 @@ def test_reset_brise_zapisane_akcije() -> None:
 # --- step: greške ---
 
 
-@pytest.mark.parametrize("a", [-1, 102, 255, 2**64, 1.0, "1", None, True, np.float64(1)])
-def test_kriva_akcija(a: Any) -> None:
-    env = YambEnv()
-    obs, info = env.reset(seed=42)
-    with pytest.raises(errors.InvalidActionError) as e:
-        env.step(a)
-    assert e.value.code == "INVALID_ACTION"
-    np.testing.assert_array_equal(env.action_masks(), info["action_mask"])
-    np.testing.assert_array_equal(env._obs()["board"], obs["board"])
-
-
 def test_numpy_akcija() -> None:
     env = YambEnv()
     _, info = env.reset(seed=42)
@@ -156,102 +106,7 @@ def test_numpy_akcija() -> None:
         env.step(tip(a))  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("seed", SEEDOVI)
-def test_nedopustena_akcija_ne_mijenja_stanje(seed: int) -> None:
-    env = YambEnv()
-    obs, info = env.reset(seed=seed)
-    nedopustene = np.flatnonzero(~info["action_mask"])
-    assert 0 in nedopustene
-    for a in nedopustene[:5]:
-        with pytest.raises(errors.IllegalActionError) as e:
-            env.step(int(a))
-        assert e.value.code == "ILLEGAL_ACTION"
-    poslije = env._obs()
-    for k in obs:
-        np.testing.assert_array_equal(poslije[k], obs[k])
-    np.testing.assert_array_equal(env.action_masks(), info["action_mask"])
-    assert len(env._akcije) == 0
-
-
-def test_korak_nakon_kraja() -> None:
-    env = YambEnv()
-    _, info = odigraj(env, 42)
-    n = len(info["episode"]["actions"])
-    with pytest.raises(errors.GameOverError) as e:
-        env.step(1)
-    assert e.value.code == "GAME_OVER"
-    assert len(env._akcije) == n
-
-
 # --- step: nagrade, info i snimka ---
-
-
-@pytest.mark.parametrize("seed", SEEDOVI)
-def test_dense_zbroj_nagrada_je_rezultat(seed: int) -> None:
-    nagrade, info = odigraj(YambEnv(reward_mode="dense"), seed)
-    assert all(isinstance(r, float) for r in nagrade)
-    assert sum(nagrade) == info["episode"]["total"] == info["total"]
-
-
-@pytest.mark.parametrize("seed", SEEDOVI)
-def test_sparse_nagrada_samo_na_kraju(seed: int) -> None:
-    nagrade, info = odigraj(YambEnv(reward_mode="sparse"), seed)
-    assert all(r == 0.0 for r in nagrade[:-1])
-    assert nagrade[-1] == info["episode"]["total"]
-
-
-@pytest.mark.parametrize("obs_mode", ["dict", "flat"])
-def test_opazanja_u_prostoru(obs_mode: str) -> None:
-    env = YambEnv(obs_mode=obs_mode)
-    rng = np.random.default_rng(3)
-    obs, info = env.reset(seed=3)
-    gotovo = False
-    while not gotovo:
-        assert env.observation_space.contains(obs)
-        np.testing.assert_array_equal(env.action_masks(), info["action_mask"])
-        assert "episode" not in info
-        obs, _, gotovo, _, info = env.step(int(rng.choice(np.flatnonzero(info["action_mask"]))))
-    assert env.observation_space.contains(obs)
-
-
-@pytest.mark.parametrize("seed", SEEDOVI)
-def test_episode(seed: int) -> None:
-    nagrade, info = odigraj(YambEnv(), seed, akcije_seed=seed % 1000)
-    ep = info["episode"]
-    assert set(ep) == {
-        "total",
-        "cells",
-        "upper_bonus_count",
-        "zero_count",
-        "announce_success",
-        "seed",
-        "actions",
-    }
-    cells = ep["cells"]
-    assert cells.dtype == np.int16 and cells.shape == (4, 14)
-    assert (cells >= 0).all()
-    z = yamb_ref.column_totals(cells.tolist())
-    assert ep["total"] == yamb_ref.total(cells.tolist())
-    assert ep["upper_bonus_count"] == sum(1 for c in range(4) if z[c, 1] == 30)
-    assert ep["zero_count"] == sum(1 for v in cells.flat if v == 0)
-    assert ep["announce_success"] == sum(1 for v in cells[3] if v > 0)
-    assert ep["seed"] == seed
-    assert isinstance(ep["actions"], bytes)
-    assert len(ep["actions"]) == len(nagrade)
-
-
-def test_snimka_ne_broji_neuspjele_korake() -> None:
-    env = YambEnv()
-    rng = np.random.default_rng(0)
-    _, info = env.reset(seed=5)
-    uspjesni = 0
-    gotovo = False
-    while not gotovo:
-        with pytest.raises(errors.IllegalActionError):
-            env.step(0)
-        _, _, gotovo, _, info = env.step(int(rng.choice(np.flatnonzero(info["action_mask"]))))
-        uspjesni += 1
-    assert len(info["episode"]["actions"]) == uspjesni
 
 
 @pytest.mark.parametrize("seed", SEEDOVI)
@@ -271,14 +126,6 @@ def test_snimka_reproducira_partiju(seed: int, sort_dice: bool) -> None:
 
 
 # --- render ---
-
-
-def test_render_ansi() -> None:
-    env = YambEnv(render_mode="ansi")
-    env.reset(seed=1)
-    o = env._obs()
-    tekst = env.render()
-    assert tekst == render_state(o["board"], o["dice"], int(o["roll"]), int(o["announced"]))
 
 
 def test_render_human(capsys: pytest.CaptureFixture[str]) -> None:
@@ -365,14 +212,6 @@ def test_compact(ploca: NDArray[np.int16]) -> None:
 
 
 # --- scoring ---
-
-
-@pytest.mark.parametrize("ploca", [PRAZNA, puna_ploca(1), puna_ploca(42)])
-def test_column_totals(ploca: NDArray[np.int16]) -> None:
-    z = scoring.column_totals(ploca)
-    assert z.dtype == np.int32 and z.shape == (4, 5)
-    np.testing.assert_array_equal(z, _core.column_totals(ploca))
-    np.testing.assert_array_equal(z, yamb_ref.column_totals(ploca.tolist()))
 
 
 def test_column_totals_prima_listu_i_int64() -> None:

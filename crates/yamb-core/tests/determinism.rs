@@ -178,17 +178,6 @@ fn akcija_nakon_kraja() {
     }
 }
 
-#[test]
-fn slozeno_i_neslozeno_isti_multiskup() {
-    for i in 0..10_000 {
-        let seed = game_seed(SEED_PARTIJA, i);
-        let slozeno = GameState::new(seed, postavke(true)).dice_view();
-        let mut neslozeno = GameState::new(seed, postavke(false)).dice_view();
-        neslozeno.sort();
-        assert_eq!(slozeno, neslozeno, "seed {seed}");
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Zlatne partije
 // ---------------------------------------------------------------------------

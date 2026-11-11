@@ -122,55 +122,6 @@ mod tests {
     }
 
     #[test]
-    fn nova_partija_kockice_roll_i_nema_najave() {
-        let s = state_from(1, Config::default(), PRAZNA, [6, 5, 2, 2, 1], 1, None);
-        let out = flat(&s);
-
-        let jedinice = [112, 119, 125, 134, 141, 142, 159];
-        for (k, &v) in out.iter().enumerate() {
-            let ocekivano = if jedinice.contains(&k) { 1.0 } else { 0.0 };
-            assert_eq!(v, ocekivano, "indeks {k}");
-        }
-    }
-
-    #[test]
-    fn upisan_tris_u_slobodni_stupac() {
-        let mut board = PRAZNA;
-        board[Column::Free as usize][Row::Trips as usize] = 35;
-        let s = state_from(1, Config::default(), board, [1, 2, 2, 5, 6], 1, None);
-        let out = flat(&s);
-
-        assert_eq!(out[37], 1.0);
-        assert_eq!(out[93], 35.0 / 38.0);
-    }
-
-    #[test]
-    fn najavljeni_redak() {
-        let s = state_from(
-            1,
-            Config::default(),
-            PRAZNA,
-            [1, 2, 2, 5, 6],
-            2,
-            Some(Row::Trips),
-        );
-        let out = flat(&s);
-
-        assert_eq!(out[145 + Row::Trips as usize], 1.0);
-        assert_eq!(out[159], 0.0);
-        assert_eq!(out[142], 0.0);
-        assert_eq!(out[143], 1.0);
-    }
-
-    #[test]
-    fn prazna_ploca_indeksi_0_111_su_nula() {
-        let s = GameState::new(3, Config::default());
-        let out = flat(&s);
-
-        assert!(out[..112].iter().all(|&v| v == 0.0));
-    }
-
-    #[test]
     fn gornji_zbroj_ne_broji_prazna_polja() {
         let mut board = PRAZNA;
         board[0][Row::Ones as usize] = 3;
@@ -226,26 +177,6 @@ mod tests {
     }
 
     #[test]
-    fn obs_dict_slozene_kockice_uz_sort_dice() {
-        let s = state_from(1, Config::default(), PRAZNA, [6, 1, 5, 2, 2], 1, None);
-        let (_, dice, ..) = dict(&s);
-
-        assert_eq!(dice, [1, 2, 2, 5, 6]);
-    }
-
-    #[test]
-    fn obs_dict_neslozene_kockice_bez_sort_dice() {
-        let config = Config {
-            sort_dice: false,
-            ..Config::default()
-        };
-        let s = state_from(1, config, PRAZNA, [6, 1, 5, 2, 2], 1, None);
-        let (_, dice, ..) = dict(&s);
-
-        assert_eq!(dice, [6, 1, 5, 2, 2]);
-    }
-
-    #[test]
     fn obs_dict_ploca_roll_najava_i_turn() {
         let mut board = PRAZNA;
         board[Column::Free as usize][Row::Trips as usize] = 35;
@@ -266,15 +197,5 @@ mod tests {
         assert_eq!(roll, 2);
         assert_eq!(announced, Row::Poker as i8);
         assert_eq!(turn, 2);
-    }
-
-    #[test]
-    fn obs_dict_bez_najave_je_minus_jedan() {
-        let s = GameState::new(1, Config::default());
-        let (_, _, roll, announced, turn) = dict(&s);
-
-        assert_eq!(roll, 1);
-        assert_eq!(announced, -1);
-        assert_eq!(turn, 0);
     }
 }

@@ -179,28 +179,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decode_primjeri() {
-        assert_eq!(
-            Action::decode(59),
-            Ok(ActionKind::Write {
-                col: Column::Up,
-                row: Row::Yamb
-            })
-        );
-        assert_eq!(
-            Action::decode(83),
-            Ok(ActionKind::Write {
-                col: Column::Announce,
-                row: Row::Trips
-            })
-        );
-        assert_eq!(
-            Action::decode(97),
-            Ok(ActionKind::Announce { row: Row::Trips })
-        );
-    }
-
-    #[test]
     fn decode_encode_sve_akcije() {
         for action in 0..=101 {
             let kind = Action::decode(action).unwrap();

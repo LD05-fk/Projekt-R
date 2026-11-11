@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from yamb_env import scoring
 from yamb_env.actions import STUPCI, announce, decode, reroll, write
 from yamb_env.cli.play import CommandError, explain_illegal, parse_command
-from yamb_env.cli.render import ROW_LABELS
 from yamb_env.env import YambEnv
+from yamb_env.render import RETCI
 from yamb_env.render import STUPCI as NAZIVI_STUPACA
 
 PRAVILA = (
@@ -156,7 +156,7 @@ class Igra:
         c, r = self.kursor
         v = int(self.obs["board"][c, r])
         kockice = self.kockice()
-        naslov = f"{ROW_LABELS[r].upper()} · {NAZIVI_STUPACA[c]}"
+        naslov = f"{RETCI[r].upper()} · {NAZIVI_STUPACA[c]}"
 
         if v != -1:
             stanje = "popunjeno"
@@ -184,7 +184,7 @@ class Igra:
         if stanje == "najava":
             napomena = (
                 "Nakon najave do kraja poteza smiješ upisati samo ovo polje. "
-                f"Ako ne dobiješ {ROW_LABELS[r]}, upisuje se 0."
+                f"Ako ne dobiješ {RETCI[r]}, upisuje se 0."
             )
         else:
             napomena = O_STUPCU[c]
@@ -197,7 +197,7 @@ class Igra:
             if stanje == "dopušteno":
                 tipke.append(f"Enter upiši {bodovi}")
             if stanje == "najava":
-                tipke.append(f"Enter/N najavi {ROW_LABELS[r]}")
+                tipke.append(f"Enter/N najavi {RETCI[r]}")
 
             if self.moze_bacati():
                 tipke.append("1–5 zadrži")
@@ -342,13 +342,13 @@ class Igra:
 
         if d.kind == "announce":
             assert d.row is not None
-            self.zadnje = f"najavio {ROW_LABELS[d.row]}"
+            self.zadnje = f"najavio {RETCI[d.row]}"
             return None
 
         assert d.col is not None and d.row is not None
         bodovi = int(self.obs["board"][d.col, d.row])
         self.zadnji_upis = (d.col, d.row)
-        self.zadnje = f"upisao {ROW_LABELS[d.row]} u {STUPCI[d.col]}: {bodovi}"
+        self.zadnje = f"upisao {RETCI[d.row]} u {STUPCI[d.col]}: {bodovi}"
         poslije = scoring.column_totals(self.obs["board"])
         bonus = prije_zbrojevi[d.col][1] == 0 and poslije[d.col][1] == 30
         return Upis(d.col, d.row, bodovi, bool(bonus), self.gotovo)

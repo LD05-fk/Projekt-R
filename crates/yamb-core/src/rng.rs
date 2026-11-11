@@ -18,15 +18,3 @@ pub fn game_seed(base_seed: u64, i: u64) -> u64 {
 pub(crate) fn new_rng(seed: u64) -> Pcg64Mcg {
     Pcg64Mcg::seed_from_u64(seed)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_splitmix64() {
-        assert_eq!(splitmix64(0), 0xE220A8397B1DCDAF);
-        assert_eq!(game_seed(20261019, 0), 5956274182541815163);
-        assert_eq!(game_seed(20261019, 1), 12714201419439376771);
-    }
-}

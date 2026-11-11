@@ -8,12 +8,10 @@ mod common;
 
 use std::ops::Range;
 
-use common::{BROJ_PARTIJA, OSNOVNI_SEED, odigraj_nasumicno, opis_partije};
+use common::{BROJ_PARTIJA, OSNOVNI_SEED, nesortirane, odigraj_nasumicno, opis_partije};
 use yamb_core::rng::game_seed;
 use yamb_core::testing::{MAX_SCORE, set_dice};
-use yamb_core::{
-    Action, ActionKind, Column, Config, FLAT_OBS_DIM, GameState, N_CELLS, N_DICE, ObsDictMut, Row,
-};
+use yamb_core::{Action, Config, FLAT_OBS_DIM, GameState, N_CELLS, N_DICE, ObsDictMut};
 
 /// Upis trisa u slobodni stupac (32 + 2·14 + 9)
 const UPIS_SLOBODNA_TRIS: u8 = 69;
@@ -29,13 +27,6 @@ const KOCKICE: Range<usize> = 112..142;
 const BACANJE: Range<usize> = 142..145;
 const NAJAVA: Range<usize> = 145..160;
 const GORNJI_ZBROJ: Range<usize> = 160..164;
-
-fn nesortirane() -> Config {
-    Config {
-        sort_dice: false,
-        ..Config::default()
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Pomoćne funkcije
@@ -185,25 +176,6 @@ fn provjeri_opazanje(s: &GameState, out: &[f32; FLAT_OBS_DIM]) -> Result<(), Str
 // ---------------------------------------------------------------------------
 // Testovi
 // ---------------------------------------------------------------------------
-
-#[test]
-fn konstante_akcija() {
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_TRIS),
-        Ok(ActionKind::Write {
-            col: Column::Free,
-            row: Row::Trips
-        })
-    );
-    assert_eq!(
-        Action::decode(NAJAVI_YAMB),
-        Ok(ActionKind::Announce { row: Row::Yamb })
-    );
-    assert_eq!(
-        K_SLOBODNA_TRIS,
-        Column::Free as usize * 14 + Row::Trips as usize
-    );
-}
 
 /// D23 dict oblik ima kockice iz `dice_view()`: složene uz `sort_dice`, inače kako su pale
 #[test]

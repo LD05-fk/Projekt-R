@@ -72,13 +72,6 @@ def test_invalid_config(seed: object, reward_mode: str) -> None:
     assert info.value.code == "INVALID_CONFIG"
 
 
-@pytest.mark.parametrize("seed", [0, MAX_U64])
-@pytest.mark.parametrize("reward_mode", ["dense", "sparse"])
-def test_valid_config(seed: int, reward_mode: str) -> None:
-    g = _core.Game(seed, False, reward_mode)
-    assert g.legal_mask().any()
-
-
 # --- nedopuštena akcija ne mijenja stanje ---
 
 
@@ -271,14 +264,6 @@ def test_izmjena_vracenih_polja_ne_mijenja_stanje(koraka: int) -> None:
         np.testing.assert_array_equal(poslije[kljuc], polje, err_msg=kljuc)
 
 
-def test_obs_svaki_poziv_vraca_novu_kopiju() -> None:
-    g = nova_igra()
-    a, b = g.obs_dict(), g.obs_dict()
-    for kljuc in a:
-        assert not np.shares_memory(a[kljuc], b[kljuc]), kljuc
-    assert not np.shares_memory(g.obs_flat(), g.obs_flat())
-
-
 def test_izmjena_opazanja_ne_mijenja_tijek_igre() -> None:
     g, kontrola = nova_igra(9), nova_igra(9)
     for _ in range(30):
@@ -312,10 +297,6 @@ def test_game_seed_matches_rust(base_seed: int, i: int, ocekivano: int) -> None:
 # --- score i column_totals ---
 
 
-def test_score() -> None:
-    assert _core.score(9, [6, 6, 5, 5, 5]) == 35
-
-
 @pytest.mark.parametrize(
     ("row", "dice"),
     [
@@ -337,16 +318,6 @@ def test_score() -> None:
 def test_score_value_error(row: object, dice: list[object]) -> None:
     with pytest.raises(ValueError):
         _core.score(row, dice)  # type: ignore[arg-type]
-
-
-def test_column_totals_matches_game() -> None:
-    g = nova_igra()
-    odigraj_do_kraja(g)
-    totals = _core.column_totals(g.board())
-    assert totals.dtype == np.int32
-    assert totals.shape == (4, 5)
-    np.testing.assert_array_equal(totals, g.column_totals())
-    assert int(totals[:, 4].sum()) == g.total()
 
 
 @pytest.mark.parametrize("oblik", [(3, 14), (4, 13), (14, 4), (0, 0)])

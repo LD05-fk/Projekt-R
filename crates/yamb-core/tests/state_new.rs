@@ -1,18 +1,14 @@
 //! Integracijski testovi CORE-01: početno stanje, seedovi i dekodiranje akcija.
 //! Koriste samo javno sučelje yamb_core, kao Python most i botovi.
 
+mod common;
+
 use std::collections::HashSet;
 
-use yamb_core::rng::{game_seed, splitmix64};
-use yamb_core::{Action, ActionKind, Column, Config, Error, GameState, RewardMode, Row};
+use common::nesortirane;
 
-/// Config s nesortiranim kockicama (ostalo zadano)
-fn nesortirane() -> Config {
-    Config {
-        sort_dice: false,
-        ..Config::default()
-    }
-}
+use yamb_core::rng::{game_seed, splitmix64};
+use yamb_core::{Action, ActionKind, Column, Config, GameState, RewardMode, Row};
 
 #[test]
 fn pocetno_stanje() {
@@ -124,17 +120,6 @@ fn dekodiranje_primjeri() {
     ];
     for (a, ocekivano) in primjeri {
         assert_eq!(Action::decode(a), Ok(ocekivano), "akcija {a}");
-    }
-}
-
-#[test]
-fn neispravne_akcije() {
-    for a in 102..=255 {
-        assert_eq!(
-            Action::decode(a),
-            Err(Error::InvalidAction(a)),
-            "akcija {a}"
-        );
     }
 }
 

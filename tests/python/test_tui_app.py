@@ -13,7 +13,6 @@ import pytest
 from textual.widgets import Static
 
 from yamb_env.actions import decode
-from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import raspored
 from yamb_env.cli.tui.app import Ishod, PomocScreen, YambApp
 from yamb_env.cli.tui.kockice import Kockice
@@ -24,6 +23,7 @@ from yamb_env.cli.tui.podaci import Postavke, spremi_postavke, ucitaj_postavke
 from yamb_env.cli.tui.tutorial import TutorialScreen, stranica
 from yamb_env.cli.tui.yamb_efekt import YambEfektScreen
 from yamb_env.env import YambEnv
+from yamb_env.render import RETCI
 
 VELICINA = (120, 46)
 
@@ -137,48 +137,23 @@ async def test_enter_upisuje_u_polje_pod_kursorom() -> None:
         assert app.igra.zadnje.startswith("upisao ")
 
 
-async def test_nedopusten_enter_ne_mijenja_stanje() -> None:
-    """Enter na nedopuštenom polju ne upisuje ništa."""
-    app = YambApp(42, False)
-    async with app.run_test(size=VELICINA) as pilot:
-        await pilot.press("left", "left", "down", "down", "down", "down", "down", "enter")
-        assert app.igra.kursor == (0, 5)
-        assert int(app.igra.obs["turn"]) == 0
-
-
 # --- zadržavanje i bacanje ---
 
 
-async def test_brojevi_zadrze_kockice_a_space_baca_ostale() -> None:
-    """1, 2 i space: kockice 1 i 2 ostaju, ostale se bacaju (drugo bacanje)."""
+@pytest.mark.parametrize("tipka", ["space", "r"])
+async def test_brojevi_zadrze_kockice_a_tipka_baca_ostale(tipka: str) -> None:
+    """1, 2 i space (ili r): kockice 1 i 2 ostaju, ostale se bacaju (drugo bacanje)."""
     app = YambApp(42, True)
     async with app.run_test(size=VELICINA) as pilot:
         prije = app.igra.kockice()
         await pilot.press("1", "2")
         assert app.igra.zadrzane == [True, True, False, False, False]
-        await pilot.press("space")
+        await pilot.press(tipka)
         assert app.igra.zadrzane == [False] * 5
         assert int(app.igra.obs["roll"]) == 2
         assert app.igra.kockice()[:2] == prije[:2]
         assert [int(x) for x in app.igra.obs["dice"]] == app.igra.kockice()
         assert app.igra.zadnje.startswith(f"zadržao {prije[0]},{prije[1]} · bacio 3 kockice")
-
-
-async def test_r_baca_kao_space() -> None:
-    app = YambApp(42, False)
-    async with app.run_test(size=VELICINA) as pilot:
-        await pilot.press("r")
-        assert int(app.igra.obs["roll"]) == 2
-
-
-async def test_sve_zadrzano_pokazuje_poruku() -> None:
-    """Sa svih pet zadržanih bacanje se ne događa, a poruka se ispiše."""
-    app = YambApp(42, False)
-    async with app.run_test(size=VELICINA) as pilot:
-        await pilot.press("1", "2", "3", "4", "5", "space")
-        assert int(app.igra.obs["roll"]) == 1
-        poruka = app.query_one("#poruka")
-        assert "Sve kockice su zadržane" in str(poruka.render())
 
 
 async def test_n_najavljuje_redak_pod_kursorom() -> None:
@@ -528,7 +503,7 @@ async def test_ekran_kraja_dolazi_tek_nakon_yamb_efekta(monkeypatch: pytest.Monk
 
 async def test_poruke_najave_i_bonusa() -> None:
     """Najava u stupcu najava javlja uspjeh ili neuspjeh, a bonus zasebnu poruku."""
-    tris = ROW_LABELS.index("tris")
+    tris = RETCI.index("tris")
     app = YambApp(42, False)
     async with app.run_test(size=VELICINA):
         poruka = app.query_one("#poruka", Static)

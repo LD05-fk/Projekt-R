@@ -6,17 +6,12 @@ from typing import Annotated, Any
 import numpy as np
 import typer
 from numpy.typing import NDArray
-from rich import box
 from rich.console import Console
-from rich.table import Table
 from rich.text import Text
 
 from yamb_env.actions import announce, decode, reroll, write
 from yamb_env.cli import app, pokreni
-from yamb_env.cli.render import ROW_LABELS, board_view, dice_text, hints
-from yamb_env.env import YambEnv
-from yamb_env.errors import IllegalActionError
-from yamb_env.render import STUPCI
+from yamb_env.render import RETCI, STUPCI
 
 
 class CommandError(Exception):
@@ -56,60 +51,10 @@ RETCI_KOD = {
     "yamb": 13,
 }
 
-# kodovi koje ispisuje action_to_command (indeks = stupac odnosno redak)
-KOD_STUPCA = ("d", "g", "s", "n")
-KOD_RETKA = (
-    "1",
-    "2",
-    "3",
-    "4",
-    "5",
-    "6",
-    "max",
-    "min",
-    "2p",
-    "tris",
-    "skala",
-    "full",
-    "poker",
-    "yamb",
-)
-
-# tablica pomoći: (naredba, značenje, primjer)
-POMOC_NAREDBE = [
-    ("b P [P…]", "baci kockice na pozicijama P (1–5)", "b 1 5"),
-    ("z P [P…]", "zadrži kockice na pozicijama P, baci ostale", "z 2 3 4"),
-    ("u STUPAC REDAK", "upiši u polje", "u s tris"),
-    ("u dolje · u gore", "upiši u jedino dopušteno polje tog stupca", "u d"),
-    ("u", "upiši najavljeno polje (kad je najava aktivna)", "u"),
-    ("n REDAK", "najavi redak (samo odmah nakon 1. bacanja)", "n poker"),
-    ("?", "ova pomoć", "?"),
-    ("q", "prekid partije", "q"),
-]
-# (kod, naziv) za retke „Stupci:” i „Redci:” u pomoći
-POMOC_STUPCI = [("d", "dolje"), ("g", "gore"), ("s", "slobodna"), ("n", "najava")]
-POMOC_RETCI = [
-    ("1–6", ""),
-    ("max", ""),
-    ("min", ""),
-    ("2p", "dva para"),
-    ("t", "tris"),
-    ("sk", "skala"),
-    ("f", "full"),
-    ("p", "poker"),
-    ("y", "yamb"),
-]
-POMOC_POZICIJE = (
-    "Pozicije kockica (1–5) odnose se na kockice kako su sada prikazane. Nakon svakog\n"
-    "bacanja kockice se ponovno slože po veličini (osim uz --unsorted), pa pogledaj\n"
-    "nove pozicije prije sljedeće naredbe."
-)
-
 STIL_PRIMJER = "cyan"
-STIL_OZNAKA = "dim"
-STIL_GRESKA = "bold red"
-
-BROJ_POTEZA = 56  # 4 stupca × 14 redaka, jedan upis po potezu
+PORUKA_BEZ_TERMINALA = (
+    "yamb play radi samo u terminalu: pokreni ga izravno, bez preusmjeravanja ulaza ili izlaza."
+)
 
 
 def parse_command(text: str, obs: dict[str, Any], mask: NDArray[np.bool_]) -> int:
@@ -276,7 +221,7 @@ def explain_illegal(action: int, obs: dict[str, Any]) -> str:
         assert d.row is not None  # najava uvijek ima redak; mypy to ne zna sam
         # imenuj ono što je već najavljeno, ne ono što igrač sad pokušava
         if najava != -1:
-            return f"Već si najavio {ROW_LABELS[najava]}."
+            return f"Već si najavio {RETCI[najava]}."
         if roll > 1:
             return "Najava je moguća samo odmah nakon 1. bacanja."
         if board[3, d.row] != -1:
@@ -288,7 +233,7 @@ def explain_illegal(action: int, obs: dict[str, Any]) -> str:
         # najava je aktivna, a igrač piše u bilo koje polje osim najavljenog
         if najava != -1:
             if d.col != 3 or d.row != najava:
-                naziv = ROW_LABELS[najava]
+                naziv = RETCI[najava]
                 return f"Najavio si {naziv} — moraš upisati u najava · {naziv} (naredba: u)."
 
         if d.col == 3 and najava == -1:
@@ -307,7 +252,7 @@ def explain_illegal(action: int, obs: dict[str, Any]) -> str:
                 else:
                     smjer = "odozdo"
                 return (
-                    f"U stupcu {STUPCI[d.col]} sljedeće je polje {ROW_LABELS[sljedece]} "
+                    f"U stupcu {STUPCI[d.col]} sljedeće je polje {RETCI[sljedece]} "
                     f"(stupac se puni redom {smjer})."
                 )
 
@@ -319,27 +264,7 @@ def explain_illegal(action: int, obs: dict[str, Any]) -> str:
 def _popunjeno(stupac: int, redak: int, board: NDArray[np.int16]) -> str:
     """Poruka za polje koje već ima upisanu vrijednost, npr. „Polje slobodna · tris …”."""
     vrijednost = int(board[stupac, redak])
-    return f"Polje {STUPCI[stupac]} · {ROW_LABELS[redak]} je već popunjeno ({vrijednost})."
-
-
-def action_to_command(action: int, obs: dict[str, Any]) -> str:
-    """Obrnuto od `parse_command`: akcija -> naredba koju bi igrač upisao."""
-    d = decode(action)
-
-    if d.kind == "reroll":
-        assert d.mask is not None
-        pozicije = []
-        for i in range(5):
-            # bit i postavljen -> kockica na poziciji i + 1 se baca
-            if d.mask & (1 << i):
-                pozicije.append(str(i + 1))
-        return "b " + " ".join(pozicije)
-
-    assert d.row is not None
-    if d.kind == "write":
-        assert d.col is not None
-        return f"u {KOD_STUPCA[d.col]} {KOD_RETKA[d.row]}"
-    return f"n {KOD_RETKA[d.row]}"
+    return f"Polje {STUPCI[stupac]} · {RETCI[redak]} je već popunjeno ({vrijednost})."
 
 
 @app.command("play")
@@ -348,22 +273,21 @@ def play(
     unsorted: Annotated[
         bool, typer.Option("--unsorted", help="Kockice kako su pale, bez slaganja.")
     ] = False,
-    naredbe: Annotated[
-        bool, typer.Option("--naredbe", help="Staro sučelje: samo naredbe i prompt >.")
-    ] = False,
     tutorial: Annotated[
         bool, typer.Option("--tutorial", help="Pokaži tutorial na početku.")
     ] = False,
 ) -> None:
     """Odigraj partiju Yamba u terminalu."""
-    if not naredbe and sys.stdin.isatty() and sys.stdout.isatty():
-        pokreni(_igraj_tui, seed, unsorted, tutorial)
-    else:
-        pokreni(_igraj, seed, unsorted)
+    # sučelje (Textual) treba pravi terminal i za tipke i za crtanje
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        typer.echo(PORUKA_BEZ_TERMINALA, err=True)
+        raise typer.Exit(2)
+
+    pokreni(_igraj_tui, seed, unsorted, tutorial)
 
 
 def _igraj_tui(seed: int | None, unsorted: bool, tutorial: bool) -> None:
-    """Pokreni sučelje i nakon izlaska ispiši isto što i staro sučelje."""
+    """Pokreni sučelje, a nakon izlaska ispiši rezultat ili prekid i izađi s pravim kodom."""
     from yamb_env.cli.tui.app import YambApp
 
     ishod = YambApp(seed, unsorted, tutorial).run()
@@ -381,200 +305,3 @@ def _igraj_tui(seed: int | None, unsorted: bool, tutorial: bool) -> None:
     if ishod is not None and ishod.kako == "prekid":
         raise typer.Exit(0)
     raise typer.Exit(1)
-
-
-def _igraj(seed: int | None, unsorted: bool) -> None:
-    """Petlja igre: iscrtaj, pročitaj naredbu, odigraj, ponovi do kraja partije."""
-    console = Console()
-    env = YambEnv(sort_dice=not unsorted)
-    obs, info = env.reset(seed=seed)
-    stvarni_seed = int(info["seed"])
-    prekid = Text(f"Partija prekinuta (seed {stvarni_seed}).", style="bold")
-
-    zadnji_upis: tuple[int, int] | None = None
-    poruka: str | None = None  # greška iz prethodnog unosa, crveno iznad prompta
-    pomoc = False  # `?` prikazuje pomoć umjesto ploče
-    gotovo = False
-
-    while not gotovo:
-        mask = info["action_mask"]
-        _obrisi(console)
-        if pomoc:
-            _ekran_pomoci(console, obs, stvarni_seed)
-        else:
-            _ekran(console, obs, mask, stvarni_seed, zadnji_upis, poruka)
-        poruka = None
-        pomoc = False
-
-        try:
-            tekst = console.input("[bold]>[/bold] ")
-        except (KeyboardInterrupt, EOFError):
-            console.print()
-            console.print(prekid)
-            raise typer.Exit(1) from None
-
-        naredba = tekst.strip().lower()
-        if naredba == "":
-            continue  # prazan redak samo ponovno iscrta ploču
-        if naredba == "?":
-            pomoc = True
-            continue
-        if naredba == "q":
-            console.print(prekid)
-            raise typer.Exit(0)
-
-        try:
-            akcija = parse_command(tekst, obs, mask)
-        except CommandError as e:
-            poruka = str(e)
-            continue
-
-        try:
-            obs, _, gotovo, _, info = env.step(akcija)
-        except IllegalActionError:
-            # parser je propustio nedopušten potez; stanje igre se nije promijenilo
-            poruka = explain_illegal(akcija, obs)
-            continue
-
-        d = decode(akcija)
-        if d.kind == "write":
-            assert d.col is not None and d.row is not None
-            zadnji_upis = (d.col, d.row)
-
-    _obrisi(console)
-    console.print(_zaglavlje(obs, stvarni_seed, kraj=True))
-    console.print(
-        board_view(
-            obs["board"],
-            obs["dice"],
-            int(obs["roll"]),
-            int(obs["announced"]),
-            last_written=zadnji_upis,
-        )
-    )
-    console.print()
-    console.print(Text(f"Kraj partije! Konačni rezultat: {info['episode']['total']}", "bold"))
-    ponovi = Text("Istu partiju ponovi s: ")
-    ponovi.append(f"yamb play --seed {stvarni_seed}", STIL_PRIMJER)
-    console.print(ponovi)
-
-
-def _obrisi(console: Console) -> None:
-    """Obriši ekran, ali samo u pravom terminalu; u testovima i datoteci ekrani se nižu."""
-    if console.is_terminal:
-        console.clear()
-
-
-def _zaglavlje(obs: dict[str, Any], seed: int, *, kraj: bool = False) -> Text:
-    """`Yamb · seed 42 · potez 14/56 · bacanje 2/3 · najava: —`; na kraju `· potez 56/56 · kraj`."""
-    t = Text()
-    t.append("Yamb", "bold")
-    if kraj:
-        t.append(f" · seed {seed} · potez {BROJ_POTEZA}/{BROJ_POTEZA} · kraj")
-        return t
-
-    potez = int(obs["turn"]) + 1  # turn broji već odigrane poteze, od 0
-    t.append(f" · seed {seed} · potez {potez}/{BROJ_POTEZA} · bacanje {int(obs['roll'])}/3")
-    t.append(" · najava: ")
-    najava = int(obs["announced"])
-    if najava == -1:
-        t.append("—")
-    else:
-        t.append(ROW_LABELS[najava], "bold yellow")
-    return t
-
-
-def _sljedeca_polja(board: NDArray[np.int16]) -> set[tuple[int, int]]:
-    """Sljedeće polje u stupcima dolje i gore (D13), dok stupac nije pun."""
-    polja = set()
-    for stupac in (0, 1):
-        redak = _sljedece_polje(board, stupac)
-        if redak is not None:
-            polja.add((stupac, redak))
-    return polja
-
-
-def _ekran(
-    console: Console,
-    obs: dict[str, Any],
-    mask: NDArray[np.bool_],
-    seed: int,
-    zadnji_upis: tuple[int, int] | None,
-    poruka: str | None,
-) -> None:
-    """Ekran partije: zaglavlje, ploča, kockice, dopušteni potezi i redak poruke."""
-    console.print(_zaglavlje(obs, seed))
-    console.print(
-        board_view(
-            obs["board"],
-            obs["dice"],
-            int(obs["roll"]),
-            int(obs["announced"]),
-            last_written=zadnji_upis,
-            next_cells=_sljedeca_polja(obs["board"]),
-        )
-    )
-    console.print()
-    console.print(dice_text(obs["dice"], int(obs["roll"])))
-    console.print()
-    console.print(hints(obs, mask))
-    # redak poruke: prazan, ili jedna crvena poruka o grešci (visina ekrana ista)
-    if poruka is None:
-        console.print()
-    else:
-        console.print(Text("✗ " + poruka, style=STIL_GRESKA))
-
-
-def _ekran_pomoci(console: Console, obs: dict[str, Any], seed: int) -> None:
-    """Pomoć umjesto ploče (ploča i pomoć zajedno ne stanu u 45 redaka)."""
-    console.print(_zaglavlje(obs, seed))
-    console.print()
-
-    naslov = Text()
-    naslov.append("Pomoć — naredbe", "bold")
-    naslov.append("  (velika i mala slova nisu bitna)", STIL_OZNAKA)
-    console.print(naslov)
-
-    tablica = Table(box=box.SQUARE, header_style="bold", border_style=STIL_OZNAKA)
-    tablica.add_column("naredba", style=STIL_PRIMJER)
-    tablica.add_column("značenje")
-    tablica.add_column("primjer", style=STIL_PRIMJER)
-    for naredba, znacenje, primjer in POMOC_NAREDBE:
-        tablica.add_row(naredba, znacenje, primjer)
-    console.print(tablica)
-    console.print()
-
-    stupci = Text()
-    stupci.append("Stupci: ", STIL_OZNAKA)
-    for i, (kod, naziv) in enumerate(POMOC_STUPCI):
-        if i > 0:
-            stupci.append(" · ")
-        stupci.append(kod, STIL_PRIMJER)
-        stupci.append(f" {naziv}")
-    console.print(stupci)
-
-    retci = Text()
-    retci.append("Redci:  ", STIL_OZNAKA)
-    for i, (kod, naziv) in enumerate(POMOC_RETCI):
-        if i > 0:
-            retci.append(" · ")
-        retci.append(kod, STIL_PRIMJER)
-        if naziv:
-            retci.append(f" {naziv}")
-    console.print(retci)
-
-    puni = Text()
-    puni.append("        puni nazivi rade isto: ", STIL_OZNAKA)
-    puni.append("u slobodna tris", STIL_PRIMJER)
-    puni.append(", ")
-    puni.append("u s dva para", STIL_PRIMJER)
-    console.print(puni)
-    console.print()
-
-    console.print(Text(POMOC_POZICIJE))
-    console.print()
-    console.print(dice_text(obs["dice"], int(obs["roll"])))
-    console.print(
-        Text("Prazan redak (Enter) vraća ploču; svaka druga naredba se odmah izvrši.", STIL_OZNAKA)
-    )
-    console.print()

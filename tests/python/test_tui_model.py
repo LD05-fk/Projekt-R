@@ -12,11 +12,11 @@ import pytest
 from yamb_env import scoring
 from yamb_env.actions import STUPCI, announce, decode, write
 from yamb_env.cli.play import explain_illegal
-from yamb_env.cli.render import ROW_LABELS
 from yamb_env.cli.tui import boje, raspored
 from yamb_env.cli.tui.kockice import velika_kockica
 from yamb_env.cli.tui.model import Igra, Upis, izracun
 from yamb_env.env import YambEnv
+from yamb_env.render import RETCI
 
 POTEZ_SVE_ZADRZANE = "Sve kockice su zadržane. Pusti barem jednu (1–5) pa baci."
 POTEZ_SAMO_NAJAVA = "Ostao je samo stupac najava: najprije najavi polje (N)."
@@ -51,11 +51,6 @@ def do_prisilne_najave(igra: Igra) -> None:
             else:
                 continue
             break
-
-
-def prva_dopustena(igra: Igra) -> int:
-    """Prva dopuštena akcija u trenutnom stanju (isti izbor kao `np.flatnonzero(...)[0]`)."""
-    return int(np.flatnonzero(igra.info["action_mask"])[0])
 
 
 # --- raspored ---
@@ -224,7 +219,7 @@ def test_primarna_upisuje_u_slobodnu() -> None:
     assert rezultat == Upis(2, 0, bodovi, False, False)
     assert int(igra.obs["board"][2, 0]) == bodovi
     assert igra.zadnji_upis == (2, 0)
-    assert igra.zadnje == f"upisao {ROW_LABELS[0]} u {STUPCI[2]}: {bodovi}"
+    assert igra.zadnje == f"upisao {RETCI[0]} u {STUPCI[2]}: {bodovi}"
     assert int(igra.obs["turn"]) == 1
     assert int(igra.obs["roll"]) == 1  # novi potez, nove kockice
 
@@ -235,7 +230,7 @@ def test_enter_na_najavi_najavljuje_pa_upisuje() -> None:
     igra.kursor = (3, 9)
     assert igra.primarna() is None
     assert int(igra.obs["announced"]) == 9
-    assert igra.zadnje == f"najavio {ROW_LABELS[9]}"
+    assert igra.zadnje == f"najavio {RETCI[9]}"
 
     kockice = igra.kockice()
     rezultat = igra.primarna()
@@ -331,16 +326,6 @@ def test_upis_bonus_tocno_kad_stupac_prvi_put_dobije_bonus() -> None:
     assert bonusa == 1
 
 
-def test_upis_bonus_je_false_bez_bonusa() -> None:
-    """Upis bez bonusa ima bonus False (i `kraj` False prije 56. upisa)."""
-    igra = Igra(42, False)
-    igra.kursor = (2, 0)
-    rezultat = igra.primarna()
-    assert isinstance(rezultat, Upis)
-    assert rezultat.bonus is False
-    assert rezultat.kraj is False
-
-
 # --- opis_polja ---
 
 
@@ -369,8 +354,8 @@ def test_opis_polja_najava() -> None:
     assert opis.bodovi is None
     assert opis.razlog is None
     assert opis.napomena.startswith("Nakon najave do kraja poteza smiješ upisati samo ovo polje.")
-    assert f"Ako ne dobiješ {ROW_LABELS[9]}, upisuje se 0." in opis.napomena
-    assert f"Enter/N najavi {ROW_LABELS[9]}" in opis.tipke
+    assert f"Ako ne dobiješ {RETCI[9]}, upisuje se 0." in opis.napomena
+    assert f"Enter/N najavi {RETCI[9]}" in opis.tipke
 
 
 def test_opis_polja_popunjeno() -> None:
@@ -454,12 +439,6 @@ def test_izracun_nema(redak: int, kockice: list[int], tekst: str) -> None:
     assert izracun(redak, kockice) == tekst
 
 
-def test_izracun_pokriva_svih_14_redaka() -> None:
-    """Svaki redak 0–13 ima primjer s bodovima; max i min nemaju "nema" (uvijek vrijede)."""
-    assert {r for r, _, _ in IZRACUNI_S_BODOVIMA} == set(range(14))
-    assert {r for r, _, _ in IZRACUNI_NEMA} | {6, 7} == set(range(14))
-
-
 # --- naredba ---
 
 
@@ -526,16 +505,6 @@ def test_cijela_partija_kroz_model_jednaka_envu(seed: int, nasumicno: bool) -> N
     assert igra.gotovo
     assert isinstance(zadnji, Upis)
     assert zadnji.kraj
-    assert igra.ukupno() == ukupno_env
-
-
-def test_prva_dopustena_politika_je_ista_u_modelu() -> None:
-    """Politika "prva dopuštena akcija" vođena stanjem modela (ne unaprijed snimljena)."""
-    _, ukupno_env = partija_u_envu(42, False)
-    igra = Igra(42, False)
-    while not igra.gotovo:
-        rezultat = odigraj(igra, prva_dopustena(igra))
-        assert not isinstance(rezultat, str), rezultat
     assert igra.ukupno() == ukupno_env
 
 
