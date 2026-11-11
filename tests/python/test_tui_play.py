@@ -69,6 +69,20 @@ def test_u_terminalu_zastavica_tutorial_stize_do_aplikacije(
     assert pokrenute == [True]
 
 
+def test_unsorted_zastavica_stize_do_aplikacije(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`yamb play --unsorted` pokreće sučelje s nesloženim kockicama."""
+    pokrenute = []
+
+    def lazni_run(self: YambApp, *args: Any, **kwargs: Any) -> Ishod:
+        pokrenute.append(self.unsorted)
+        return Ishod(42, 0, "kraj")
+
+    monkeypatch.setattr(YambApp, "run", lazni_run)
+    u_terminalu(monkeypatch)
+    play.play(seed=42, unsorted=True)
+    assert pokrenute == [True]
+
+
 # --- ispis nakon izlaska iz sučelja v2 ---
 
 
