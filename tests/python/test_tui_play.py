@@ -53,33 +53,20 @@ def test_kriv_seed_je_yamb_greska(
     assert "seed mora biti" in capsys.readouterr().err
 
 
-def test_u_terminalu_zastavica_tutorial_stize_do_aplikacije(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("zastavica", ["tutorial", "unsorted"])
+def test_u_terminalu_zastavica_stize_do_aplikacije(
+    zastavica: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """U pravom terminalu `yamb play --tutorial` pokreće sučelje v2 s tutorialom."""
+    """U pravom terminalu `yamb play --tutorial` i `--unsorted` stižu do sučelja v2."""
     pokrenute = []
 
     def lazni_run(self: YambApp, *args: Any, **kwargs: Any) -> Ishod:
-        pokrenute.append(self.tutorial)
+        pokrenute.append(getattr(self, zastavica))
         return Ishod(42, 0, "kraj")
 
     monkeypatch.setattr(YambApp, "run", lazni_run)
     u_terminalu(monkeypatch)
-    play.play(seed=42, tutorial=True)
-    assert pokrenute == [True]
-
-
-def test_unsorted_zastavica_stize_do_aplikacije(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`yamb play --unsorted` pokreće sučelje s nesloženim kockicama."""
-    pokrenute = []
-
-    def lazni_run(self: YambApp, *args: Any, **kwargs: Any) -> Ishod:
-        pokrenute.append(self.unsorted)
-        return Ishod(42, 0, "kraj")
-
-    monkeypatch.setattr(YambApp, "run", lazni_run)
-    u_terminalu(monkeypatch)
-    play.play(seed=42, unsorted=True)
+    play.play(seed=42, **{zastavica: True})
     assert pokrenute == [True]
 
 

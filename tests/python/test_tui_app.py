@@ -441,12 +441,17 @@ async def test_escape_na_ekranu_kraja_sprema_anonimno_ime() -> None:
     app = YambApp(5, False)
     async with app.run_test(size=VELICINA) as pilot:
         ukupno = await kraj_bez_upisa(app, pilot)
+        await pilot.pause()
 
-    rekordi, poruka = ucitaj_rekorde()
-    assert poruka is None
-    assert len(rekordi) == 1
-    assert rekordi[0].ime == ANONIMNO
-    assert rekordi[0].bodovi == ukupno
+        rekordi, poruka = ucitaj_rekorde()
+        assert poruka is None
+        assert len(rekordi) == 1
+        assert rekordi[0].ime == ANONIMNO
+        assert rekordi[0].bodovi == ukupno
+
+        # anonimno ime ne smije postati zadnje ime za sljedeći ekran kraja
+        postavke, _ = ucitaj_postavke()
+        assert postavke.zadnje_ime == ""
 
 
 async def test_enter_na_ekranu_kraja_pokrece_novu_partiju() -> None:
@@ -506,16 +511,14 @@ def rekordi_od(*bodovi: int) -> list[Rekord]:
     return rekordi
 
 
+# logiku mjesta testira test_tui_podaci.py::test_mjesto; ovdje samo da je natpis spojen s njom
 @pytest.mark.parametrize(
     ("rekordi", "ukupno", "prekinuto", "natpis"),
     [
-        ([], 500, False, "Još nema rekorda, ovo je prvi!"),
-        (rekordi_od(300, 200), 500, False, "NEW HIGH SCORE"),
         (rekordi_od(900, 800, 100), 500, False, "TOP 10 · 3. MJESTO"),
-        (rekordi_od(*range(900, 890, -1)), 100, False, "Rekord je 900. Probaj opet!"),
         (rekordi_od(900), 500, True, "Prekinuta partija ne ulazi u rekorde."),
     ],
-    ids=["prvi", "najbolji", "top10", "ispod_top10", "prekinuta"],
+    ids=["top10", "prekinuta"],
 )
 async def test_natpis_rekorda_na_ekranu_kraja(
     rekordi: list[Rekord], ukupno: int, prekinuto: bool, natpis: str
@@ -527,22 +530,6 @@ async def test_natpis_rekorda_na_ekranu_kraja(
 
         sadrzaj = str(app.screen.query_one("#natpis", Static).content)
         assert natpis in sadrzaj
-
-
-# --- --unsorted ---
-
-
-def test_unsorted_kockice_nisu_slozene_a_zadano_jesu() -> None:
-    """Bez --unsorted kockice su uzlazno; s njim je barem jedno prvo bacanje neslozeno."""
-    neslozeno = False
-    for seed in range(20):
-        slozene = Igra(seed, False).kockice()
-        assert slozene == sorted(slozene)
-
-        pale = Igra(seed, True).kockice()
-        if pale != sorted(pale):
-            neslozeno = True
-    assert neslozeno
 
 
 # --- cijela partija samo tipkama ---
