@@ -19,9 +19,6 @@ app = typer.Typer(
 def main() -> None:
     """Yamb okružje: igra, evaluacija, turniri i dashboard."""
 
-    # Prazan callback drži `yamb` kao grupu naredbi i dok postoji samo `play`
-    # (inače Typer `yamb play` pretvori u `yamb`).
-
 
 ZADANA_BAZA = Path("results/yamb.db")
 DbOption = Annotated[Path, typer.Option("--db", envvar="YAMB_DB", help="SQLite baza rezultata.")]
@@ -36,5 +33,4 @@ def pokreni(funkcija: Callable[..., Any], *argumenti: Any) -> Any:
         raise typer.Exit(1) from e
 
 
-# naredbe se registriraju pri uvozu svojih modula (moraju biti ispod `app`)
-from yamb_env.cli import play  # noqa: E402, F401
+from yamb_env.cli import play, watch  # noqa: E402, F401

@@ -36,7 +36,7 @@ from yamb_env.render import RETCI, STUPCI
 class Ishod:
     seed: int
     ukupno: int
-    kako: str  # "kraj", "prekid" ili "ctrl+c"
+    kako: str  # "kraj", "prekid", "ctrl+c" ili "greska"
 
 
 class PomocScreen(ModalScreen[None]):
