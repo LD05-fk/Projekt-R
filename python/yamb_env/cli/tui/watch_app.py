@@ -51,6 +51,9 @@ class WatchApp(YambApp):
 
     def action_sljedeci(self) -> None:
         """Jedna odluka igrača (Enter, Space ili brojač uz delay)."""
+        if self.timer is not None:
+            self.timer.stop()
+
         if self.gledanje.gotovo:
             return
 
@@ -71,7 +74,7 @@ class WatchApp(YambApp):
                 self.timer = self.set_timer(self.delay, self.action_sljedeci)
 
     def action_pauza(self) -> None:
-        if self.delay is None:
+        if self.delay is None or self.gledanje.gotovo:
             return
 
         self.pauza = not self.pauza
