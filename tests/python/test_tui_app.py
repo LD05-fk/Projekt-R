@@ -19,7 +19,14 @@ from yamb_env.cli.tui.kockice import Kockice
 from yamb_env.cli.tui.kraj import KrajScreen
 from yamb_env.cli.tui.model import Igra, Upis
 from yamb_env.cli.tui.ploca import Ploca
-from yamb_env.cli.tui.podaci import Postavke, spremi_postavke, ucitaj_postavke
+from yamb_env.cli.tui.podaci import (
+    ANONIMNO,
+    Postavke,
+    Rekord,
+    spremi_postavke,
+    ucitaj_postavke,
+    ucitaj_rekorde,
+)
 from yamb_env.cli.tui.tutorial import TutorialScreen, stranica
 from yamb_env.cli.tui.yamb_efekt import YambEfektScreen
 from yamb_env.env import YambEnv
@@ -417,6 +424,112 @@ async def test_enter_u_polju_za_ime_ne_izvrsava_ime_kao_naredbu(tipke_imena: lis
         await pilot.press("q")
 
     assert app.return_value == Ishod(seed, ukupno_env, "kraj")
+
+
+async def kraj_bez_upisa(app: YambApp, pilot: Any) -> int:
+    """Partija modelom do ekrana kraja, pa Esc (anonimno ime); vraća ukupni rezultat."""
+    akcije, ukupno_env = igra_u_envu(5, True)
+    odigraj_u_modelu(app, akcije)
+    await pilot.pause()
+    assert isinstance(app.screen, KrajScreen)
+    await pilot.press("escape")
+    assert not app.screen.upis_imena
+    return ukupno_env
+
+
+async def test_escape_na_ekranu_kraja_sprema_anonimno_ime() -> None:
+    app = YambApp(5, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        ukupno = await kraj_bez_upisa(app, pilot)
+        await pilot.pause()
+
+        rekordi, poruka = ucitaj_rekorde()
+        assert poruka is None
+        assert len(rekordi) == 1
+        assert rekordi[0].ime == ANONIMNO
+        assert rekordi[0].bodovi == ukupno
+
+        # anonimno ime ne smije postati zadnje ime za sljedeći ekran kraja
+        postavke, _ = ucitaj_postavke()
+        assert postavke.zadnje_ime == ""
+
+
+async def test_enter_na_ekranu_kraja_pokrece_novu_partiju() -> None:
+    app = YambApp(5, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await kraj_bez_upisa(app, pilot)
+        stara = app.igra
+
+        await pilot.press("enter")
+
+        assert not isinstance(app.screen, KrajScreen)
+        assert app.igra is not stara
+        assert not app.igra.gotovo
+        assert app.igra.ukupno() == 0
+
+
+async def test_r_na_ekranu_kraja_pokrece_istu_partiju() -> None:
+    app = YambApp(5, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await kraj_bez_upisa(app, pilot)
+        stara = app.igra
+        # prvo bacanje iste partije u čistom YambEnv (kockice složene kao u aplikaciji)
+        obs, _ = YambEnv().reset(seed=5)
+        prva_bacanja = obs["dice"].tolist()
+
+        await pilot.press("r")
+
+        assert not isinstance(app.screen, KrajScreen)
+        assert app.igra is not stara
+        assert app.igra.seed == 5
+        assert app.igra.ukupno() == 0
+        assert app.igra.kockice() == prva_bacanja
+
+
+async def test_tipke_igre_ne_djeluju_na_ekranu_kraja() -> None:
+    app = YambApp(5, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        await kraj_bez_upisa(app, pilot)
+        kursor = app.igra.kursor
+        ukupno = app.igra.ukupno()
+        zadnje = app.igra.zadnje
+
+        await pilot.press("right", "down", "1", "space", "n", "colon")
+
+        assert isinstance(app.screen, KrajScreen)
+        assert app.igra.kursor == kursor
+        assert app.igra.ukupno() == ukupno
+        assert app.igra.zadnje == zadnje
+        assert app.igra.zadrzane == [False] * 5
+        assert not app.screen.has_class("-naredba")
+
+
+def rekordi_od(*bodovi: int) -> list[Rekord]:
+    rekordi = []
+    for b in bodovi:
+        rekordi.append(Rekord(ime="LUKA", bodovi=b, seed=1, datum="2026-10-26"))
+    return rekordi
+
+
+# logiku mjesta testira test_tui_podaci.py::test_mjesto; ovdje samo da je natpis spojen s njom
+@pytest.mark.parametrize(
+    ("rekordi", "ukupno", "prekinuto", "natpis"),
+    [
+        (rekordi_od(900, 800, 100), 500, False, "TOP 10 · 3. MJESTO"),
+        (rekordi_od(900), 500, True, "Prekinuta partija ne ulazi u rekorde."),
+    ],
+    ids=["top10", "prekinuta"],
+)
+async def test_natpis_rekorda_na_ekranu_kraja(
+    rekordi: list[Rekord], ukupno: int, prekinuto: bool, natpis: str
+) -> None:
+    app = YambApp(5, False)
+    async with app.run_test(size=VELICINA) as pilot:
+        app.push_screen(KrajScreen(ukupno, 5, prekinuto, rekordi, ""))
+        await pilot.pause()
+
+        sadrzaj = str(app.screen.query_one("#natpis", Static).content)
+        assert natpis in sadrzaj
 
 
 # --- cijela partija samo tipkama ---
