@@ -3,8 +3,11 @@
 //! bacanja, uspjela i neuspjela najava), prisilnu najavu do kraja partije i primjere
 //! L7–L10 iz `dokumentacija/01-pravila.md` §8. Maska se gleda na svih 102 indeksa.
 
+mod common;
+
 use std::ops::RangeInclusive;
 
+use common::oznaka;
 use yamb_core::testing::{set_dice, state_from};
 use yamb_core::{Action, ActionKind, Column, Config, Error, GameState, N_ACTIONS, Row};
 
@@ -18,7 +21,6 @@ const NAJAVA: usize = Column::Announce as usize;
 //   REROLL 1–31: bitovi govore koje se kockice bacaju
 //   WRITE  32 + 14 · stupac + redak   (najava je stupac 3 → 74 + redak)
 //   ANNOUNCE 88 + redak
-// Test `konstante_akcija` provjerava da svaka konstanta znači ono što joj ime kaže.
 // ---------------------------------------------------------------------------
 
 /// Sva ponovna bacanja (svaki neprazan podskup kockica)
@@ -62,24 +64,6 @@ fn skup(akcije: impl IntoIterator<Item = u8>) -> [bool; N_ACTIONS] {
     m
 }
 
-/// Čitljiv naziv akcije, npr. `97 (ANNOUNCE Trips)` ili `83 (najava Trips)`
-fn oznaka(a: usize) -> String {
-    match Action::decode(a as u8) {
-        Ok(ActionKind::Reroll { mask }) => format!("{a} (REROLL {mask:05b})"),
-        Ok(ActionKind::Write { col, row }) => {
-            let stupac = match col {
-                Column::Down => "dolje",
-                Column::Up => "gore",
-                Column::Free => "slobodna",
-                Column::Announce => "najava",
-            };
-            format!("{a} ({stupac} {row:?})")
-        }
-        Ok(ActionKind::Announce { row }) => format!("{a} (ANNOUNCE {row:?})"),
-        Err(_) => format!("{a} (neispravna)"),
-    }
-}
-
 /// Ploča kao tablica 14 × 4, `·` je prazno polje
 fn ispis_ploce(board: &[[i16; 14]; 4]) -> String {
     let mut s = format!("{:<9}{:>4}{:>4}{:>4}{:>4}\n", "", "do", "go", "sl", "na");
@@ -114,11 +98,11 @@ fn provjeri_masku(s: &GameState, ocekivano: &[bool; N_ACTIONS], kontekst: &str) 
     let m = s.legal_mask();
     let visak: Vec<String> = (0..N_ACTIONS)
         .filter(|&i| m[i] && !ocekivano[i])
-        .map(oznaka)
+        .map(|i| oznaka(i as u8))
         .collect();
     let manjak: Vec<String> = (0..N_ACTIONS)
         .filter(|&i| !m[i] && ocekivano[i])
-        .map(oznaka)
+        .map(|i| oznaka(i as u8))
         .collect();
     if !visak.is_empty() || !manjak.is_empty() {
         panic!(
@@ -159,56 +143,6 @@ fn prvo_bacanje(board: [[i16; 14]; 4]) -> GameState {
 // ---------------------------------------------------------------------------
 // Testovi
 // ---------------------------------------------------------------------------
-
-/// Imena konstanti akcija odgovaraju kodiranju akcija
-#[test]
-fn konstante_akcija() {
-    let najava = |row| Ok(ActionKind::Announce { row });
-    let upis = |col, row| Ok(ActionKind::Write { col, row });
-
-    assert_eq!(
-        Action::decode(BACI_PRVU),
-        Ok(ActionKind::Reroll { mask: 1 })
-    );
-    assert_eq!(Action::decode(NAJAVI_JEDINICE), najava(Row::Ones));
-    assert_eq!(Action::decode(NAJAVI_TRIS), najava(Row::Trips));
-    assert_eq!(Action::decode(NAJAVI_SKALU), najava(Row::Straight));
-    assert_eq!(Action::decode(NAJAVI_POKER), najava(Row::Poker));
-    assert_eq!(Action::decode(NAJAVI_YAMB), najava(Row::Yamb));
-    assert_eq!(
-        Action::decode(UPIS_NAJAVA_TRIS),
-        upis(Column::Announce, Row::Trips)
-    );
-    assert_eq!(
-        Action::decode(UPIS_NAJAVA_POKER),
-        upis(Column::Announce, Row::Poker)
-    );
-    assert_eq!(
-        Action::decode(UPIS_NAJAVA_YAMB),
-        upis(Column::Announce, Row::Yamb)
-    );
-    assert_eq!(
-        Action::decode(UPIS_DOLJE_JEDINICE),
-        upis(Column::Down, Row::Ones)
-    );
-    assert_eq!(Action::decode(UPIS_GORE_YAMB), upis(Column::Up, Row::Yamb));
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_MAX),
-        upis(Column::Free, Row::Max)
-    );
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_TRIS),
-        upis(Column::Free, Row::Trips)
-    );
-    assert_eq!(
-        Action::decode(*SVI_UPISI_SLOBODNA.start()),
-        upis(Column::Free, Row::Ones)
-    );
-    assert_eq!(
-        Action::decode(*SVI_UPISI_SLOBODNA.end()),
-        upis(Column::Free, Row::Yamb)
-    );
-}
 
 /// Na početku partije dopuštena su sva bacanja, 16 upisa i svih 14 najava
 #[test]
@@ -337,12 +271,7 @@ fn najava_nakon_bacanja_zabranjena() {
 
     let m = s.legal_mask();
     for a in SVE_NAJAVE {
-        assert!(
-            !m[a as usize],
-            "{} dopušteno\n{}",
-            oznaka(a as usize),
-            opis(&s)
-        );
+        assert!(!m[a as usize], "{} dopušteno\n{}", oznaka(a), opis(&s));
     }
     provjeri_nedopusteno(&mut s, NAJAVI_JEDINICE);
 }

@@ -114,6 +114,8 @@ def test_pisanje_ne_ostavlja_privremenu_datoteku(mapa: Path) -> None:
 
 # --- oštećene datoteke ---
 
+ZAPIS_S_VISKOM = {"ime": "LUKA", "bodovi": 1, "seed": 1, "datum": "2026-10-26", "visak": 0}
+
 
 @pytest.mark.parametrize(
     "sadrzaj",
@@ -123,6 +125,17 @@ def test_pisanje_ne_ostavlja_privremenu_datoteku(mapa: Path) -> None:
         "5",
         "{}",
         '{"verzija": 2, "rekordi": []}',
+        json.dumps({"verzija": 1, "rekordi": [ZAPIS_S_VISKOM]}),
+        json.dumps({"verzija": 1, "rekordi": [{"ime": "LUKA"}]}),
+    ],
+    ids=[
+        "nije_json",
+        "lista",
+        "broj",
+        "prazan_objekt",
+        "kriva_verzija",
+        "zapis_s_viskom_polja",
+        "zapisu_polje_nedostaje",
     ],
 )
 def test_ostecena_datoteka_rekorda(mapa: Path, sadrzaj: str) -> None:
@@ -139,28 +152,6 @@ def test_ostecena_datoteka_rekorda(mapa: Path, sadrzaj: str) -> None:
 
 def test_datoteka_koja_nije_utf8_je_ostecena(mapa: Path) -> None:
     (mapa / "rekordi.json").write_bytes(b"\xff\xfe\x00")
-    rekordi, poruka = ucitaj_rekorde()
-    assert rekordi == []
-    assert poruka is not None
-
-
-def test_zapis_s_visakom_polja_je_ostecen(mapa: Path) -> None:
-    zapis = {"ime": "LUKA", "bodovi": 1, "seed": 1, "datum": "2026-10-26", "visak": 0}
-    (mapa / "rekordi.json").write_text(
-        json.dumps({"verzija": 1, "rekordi": [zapis]}), encoding="utf-8"
-    )
-
-    rekordi, poruka = ucitaj_rekorde()
-
-    assert rekordi == []
-    assert poruka is not None
-    assert (mapa / "rekordi.json.pokvaren").exists()
-
-
-def test_zapis_kojem_polje_nedostaje_je_ostecen(mapa: Path) -> None:
-    (mapa / "rekordi.json").write_text(
-        json.dumps({"verzija": 1, "rekordi": [{"ime": "LUKA"}]}), encoding="utf-8"
-    )
     rekordi, poruka = ucitaj_rekorde()
     assert rekordi == []
     assert poruka is not None
@@ -185,43 +176,34 @@ def test_ostecene_postavke(mapa: Path) -> None:
 
 # --- mjesto ---
 
-
-def test_mjesto_u_praznom_popisu_je_prvo() -> None:
-    assert mjesto([], 100) == 0
+DESET_REKORDA = popis(*range(1000, 1000 - 10 * 10, -10))
 
 
-def test_mjesto_jednaki_bodovi_idu_iza() -> None:
-    assert mjesto(popis(900, 800, 800), 800) == 3
-
-
-def test_mjesto_najbolji_rezultat() -> None:
-    assert mjesto(popis(900, 800), 1000) == 0
-
-
-def test_mjesto_izmedu() -> None:
-    assert mjesto(popis(900, 800, 700), 850) == 1
-
-
-def test_mjesto_u_popisu_kraćem_od_deset_uvijek_ulazi() -> None:
-    assert mjesto(popis(900, 800, 700), 1) == 3
-
-
-def test_mjesto_deseto_je_jos_dobro() -> None:
-    rekordi = popis(*range(1000, 1000 - 9 * 10, -10))
-    assert len(rekordi) == NAJVISE - 1
-    assert mjesto(rekordi, 1) == 9
-
-
-def test_mjesto_ne_ulazi_ako_je_deset_boljih() -> None:
-    rekordi = popis(*range(1000, 1000 - 10 * 10, -10))
-    assert len(rekordi) == NAJVISE
-    assert mjesto(rekordi, 900) is None
-
-
-def test_mjesto_jednak_desetom_ne_ulazi() -> None:
-    rekordi = popis(*range(1000, 1000 - 10 * 10, -10))
-    najslabiji = rekordi[-1].bodovi
-    assert mjesto(rekordi, najslabiji) is None
+@pytest.mark.parametrize(
+    ("rekordi", "bodovi", "ocekivano"),
+    [
+        ([], 100, 0),
+        (popis(900, 800, 800), 800, 3),
+        (popis(900, 800), 1000, 0),
+        (popis(900, 800, 700), 850, 1),
+        (popis(900, 800, 700), 1, 3),
+        (popis(*range(1000, 1000 - 9 * 10, -10)), 1, 9),
+        (DESET_REKORDA, 900, None),
+        (DESET_REKORDA, DESET_REKORDA[-1].bodovi, None),
+    ],
+    ids=[
+        "prazan_popis_je_prvo",
+        "jednaki_bodovi_idu_iza",
+        "najbolji_rezultat",
+        "izmedu",
+        "popis_kraci_od_deset_uvijek_ulazi",
+        "deseto_je_jos_dobro",
+        "ne_ulazi_ako_je_deset_boljih",
+        "jednak_desetom_ne_ulazi",
+    ],
+)
+def test_mjesto(rekordi: list[Rekord], bodovi: int, ocekivano: int | None) -> None:
+    assert mjesto(rekordi, bodovi) == ocekivano
 
 
 # --- dodaj ---

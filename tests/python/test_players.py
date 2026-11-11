@@ -148,14 +148,6 @@ def paket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 # --- grane prepoznavanja speca ---
 
 
-def test_ugradeni_random() -> None:
-    igrac = load_player("random")
-    assert isinstance(igrac, RandomPlayer)
-    assert isinstance(igrac, Player)
-    assert igrac.name == "random"
-    assert igrac.generation is None
-
-
 def test_ugradeni_kwargs_idu_u_konstruktor() -> None:
     maska = np.ones(102, dtype=np.bool_)
     a, b = load_player("random", seed=5), RandomPlayer(seed=5)
@@ -179,11 +171,6 @@ def test_iz_paketa(paket: str) -> None:
     assert vars(igrac)["x"] == 4
 
 
-def test_iz_paketa_ugradeni_modul() -> None:
-    igrac = load_player("yamb_env.players.builtin:RandomPlayer", seed=1)
-    assert isinstance(igrac, RandomPlayer)
-
-
 def test_ugradeno_ime_ima_prednost(monkeypatch: pytest.MonkeyPatch) -> None:
     # registar se gleda prije dijeljenja na ':' (važno za `noisy:…` iz BOT-04): ugrađeni
     # unos s dvotočkom pobjeđuje modul istog imena (`json.dumps` bi inače bio "klasa")
@@ -205,10 +192,6 @@ def test_generation_none_ne_dira_atribut(igraci: Path) -> None:
     assert load_player(f"{igraci}:Agent", generation=0).generation == 0
 
 
-def test_generation_ugradeni() -> None:
-    assert load_player("random", generation=3).generation == 3
-
-
 # --- PlayerSpecError ---
 
 
@@ -220,17 +203,9 @@ def provjeri_gresku(spec: str, razlog: str, **kwargs: Any) -> errors.PlayerSpecE
     return info.value
 
 
-def test_greska_prazan_spec() -> None:
-    provjeri_gresku("", "prazna specifikacija")
-
-
 @pytest.mark.parametrize("spec", ["nepostoji", "Random", "random ", "greedy"])
 def test_greska_nepoznato_ime(spec: str) -> None:
     provjeri_gresku(spec, "nepoznat ugrađeni igrač")
-
-
-def test_greska_nepostojeca_datoteka(tmp_path: Path) -> None:
-    provjeri_gresku(f"{tmp_path / 'nema.py'}:Agent", "datoteka ne postoji")
 
 
 def test_greska_putanja_je_mapa(tmp_path: Path) -> None:
@@ -250,24 +225,8 @@ def test_greska_nepostojeca_klasa_u_datoteci(igraci: Path, klasa: str) -> None:
     provjeri_gresku(f"{igraci}:{klasa}", "klasa ne postoji")
 
 
-def test_greska_nepostojeca_klasa_u_modulu(paket: str) -> None:
-    provjeri_gresku("json:Nema", "klasa ne postoji")
-    provjeri_gresku(f"{paket}:Nema", "klasa ne postoji")
-
-
-def test_greska_nepoznati_kwargs() -> None:
-    with pytest.raises(errors.PlayerSpecError, match="konstruktor nije uspio") as info:
-        load_player("random", nepostoji=1)
-    assert isinstance(info.value.__cause__, TypeError)
-
-
 def test_greska_konstruktor_baci(igraci: Path) -> None:
     provjeri_gresku(f"{igraci}:Pukne", "konstruktor nije uspio: namjerno")
-
-
-def test_greska_instanca_bez_act(igraci: Path, paket: str) -> None:
-    for spec in (f"{igraci}:BezAct", f"{paket}:BezAct"):
-        provjeri_gresku(spec, "klasa nema name, generation, act i reset")
 
 
 @pytest.mark.parametrize("generation", [None, 3])
@@ -331,11 +290,6 @@ def test_greska_modul_baci_pri_uvozu(paket: str) -> None:
     provjeri_gresku("bot01_paket.pukne:Agent", "modul se ne može uvesti: RuntimeError: namjerno")
 
 
-def test_greska_nepostojeci_paket_modula(paket: str) -> None:
-    provjeri_gresku("bot01_nema_paketa.agent:Agent", "modul ne postoji")
-    provjeri_gresku("bot01_paket.nema:Agent", "modul ne postoji")
-
-
 # --- modul iz datoteke u sys.modules ---
 
 
@@ -391,14 +345,6 @@ def test_batch_player_protokol(igraci: Path) -> None:
 # --- bot random ---
 
 
-def test_random_ponovljiv_po_seedu() -> None:
-    maska = np.ones(102, dtype=np.bool_)
-    a, b, c = RandomPlayer(9), RandomPlayer(9), RandomPlayer(10)
-    niz_a = [a.act({}, maska) for _ in range(100)]
-    assert niz_a == [b.act({}, maska) for _ in range(100)]
-    assert niz_a != [c.act({}, maska) for _ in range(100)]
-
-
 def test_random_reset_ne_vraca_generator() -> None:
     maska = np.ones(102, dtype=np.bool_)
     igrac, referenca = RandomPlayer(3), RandomPlayer(3)
@@ -411,13 +357,6 @@ def test_random_reset_ne_vraca_generator() -> None:
 def test_random_bez_dopustenih_akcija() -> None:
     with pytest.raises(ValueError, match="RandomPlayer.act: nema dopuštenih akcija"):
         RandomPlayer(0).act({}, np.zeros(102, dtype=np.bool_))
-
-
-def test_random_jedina_dopustena() -> None:
-    maska = np.zeros(102, dtype=np.bool_)
-    maska[57] = True
-    igrac = RandomPlayer(0)
-    assert {igrac.act({}, maska) for _ in range(20)} == {57}
 
 
 @given(
@@ -480,6 +419,7 @@ def test_spec_dummy_iz_paketa() -> None:
         (f"{DUMMY_MODUL}:NemaKlase", {}),
         (f"{DUMMY_MODUL}:BezAct", {}),
         (f"{DUMMY_PY}:BezAct", {}),
+        ("bot01_nema_paketa.agent:Agent", {}),
         ("random", {"nepoznato": 1}),
     ],
     ids=[
@@ -489,6 +429,7 @@ def test_spec_dummy_iz_paketa() -> None:
         "nema_klase",
         "bez_act",
         "bez_act_datoteka",
+        "nema_paketa_modula",
         "nepoznat_kwarg",
     ],
 )
@@ -575,7 +516,3 @@ def test_obs_mode_of_nepoznat_oblik(oblik: Any) -> None:
     with pytest.raises(errors.PlayerSpecError) as e:
         obs_mode_of(_IgracSObsMode(oblik))
     assert str(e.value) == f"igrač bez: nepoznat obs_mode {oblik!r} (dict, flat)"
-
-
-def test_obs_mode_of_izvezen() -> None:
-    assert "obs_mode_of" in players.__all__

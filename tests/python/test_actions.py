@@ -6,37 +6,13 @@ import pytest
 from yamb_env import actions, errors
 from yamb_env.actions import ActionInfo
 
-# --- neispravni argumenti bacaju InvalidActionError ---
-
-
-@pytest.mark.parametrize("mask", [0, -1, 32, 64, 101, -(2**70), 2**70])
-def test_reroll_invalid(mask: int) -> None:
-    with pytest.raises(errors.InvalidActionError) as info:
-        actions.reroll(mask)
-    assert info.value.code == "INVALID_ACTION"
-
-
-@pytest.mark.parametrize(
-    ("col", "row"),
-    [(-1, 0), (4, 0), (0, -1), (0, 14), (-1, -1), (4, 14), (3, 14), (4, 13), (2**70, 0)],
-)
-def test_write_invalid(col: int, row: int) -> None:
-    with pytest.raises(errors.InvalidActionError) as info:
-        actions.write(col, row)
-    assert info.value.code == "INVALID_ACTION"
+# --- neispravni argumenti bacaju InvalidActionError (ostali slučajevi su u test_obs_actions) ---
 
 
 @pytest.mark.parametrize("row", [-1, 14, 100, -(2**70)])
 def test_announce_invalid(row: int) -> None:
     with pytest.raises(errors.InvalidActionError) as info:
         actions.announce(row)
-    assert info.value.code == "INVALID_ACTION"
-
-
-@pytest.mark.parametrize("a", [0, -1, 102, 255, -(2**70), 2**70])
-def test_decode_invalid(a: int) -> None:
-    with pytest.raises(errors.InvalidActionError) as info:
-        actions.decode(a)
     assert info.value.code == "INVALID_ACTION"
 
 
@@ -49,19 +25,6 @@ def test_examples() -> None:
     assert actions.write(3, 9) == 83
     assert actions.announce(0) == 88
     assert actions.announce(9) == 97
-
-
-def test_reroll_is_mask() -> None:
-    assert [actions.reroll(m) for m in range(1, 32)] == list(range(1, 32))
-
-
-def test_write_covers_32_to_87() -> None:
-    kodovi = [actions.write(c, r) for c in range(4) for r in range(14)]
-    assert kodovi == list(range(32, 88))
-
-
-def test_announce_covers_88_to_101() -> None:
-    assert [actions.announce(r) for r in range(14)] == list(range(88, 102))
 
 
 # --- decode ---
@@ -110,12 +73,6 @@ def test_decode_announce_roundtrip(row: int) -> None:
     info = actions.decode(actions.announce(row))
     assert (info.kind, info.mask, info.col, info.row) == ("announce", None, None, row)
     assert info.label == f"najavi {actions.RETCI[row]}"
-
-
-def test_decode_types_are_int() -> None:
-    info = actions.decode(73)
-    assert type(info.col) is int
-    assert type(info.row) is int
 
 
 @pytest.mark.parametrize("a", [np.int64(73), np.uint8(73), np.int32(73)])

@@ -1,13 +1,11 @@
-"""Unit testovi naredbe `yamb play`: parser, objašnjenja, prikaz i petlja igre (CLI-01-FE).
+"""Unit testovi parsera naredbi `yamb play` i objašnjenja nedopuštenih poteza (CLI-01-FE).
 
-Poruke o greškama provjeravaju se slovo po slovo prema CLI-01-DES
-(`dokumentacija/07-dashboard-i-terminal.md` §Poruke o greškama), a ekrani prema stanjima iz
-iste datoteke. Izlaz naredbe hvata se bez boja i u širini 100 (`NO_COLOR=1`, `COLUMNS=100`).
+Naredbe se upisuju u redak `:` sučelja v2. Poruke o greškama provjeravaju se slovo po slovo
+prema CLI-01-DES (`dokumentacija/07-dashboard-i-terminal.md` §Poruke o greškama).
 Stanja nastaju igranjem pravog `YambEnv` (bez mockova); ručno složena opažanja koriste se
 samo za stanja do kojih je igranjem teško doći (pun stupac, popunjena najava).
 """
 
-import io
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,18 +14,13 @@ import pytest
 from hypothesis import given, note
 from hypothesis import strategies as st
 from numpy.typing import NDArray
-from rich.console import Console, RenderableType
-from typer.testing import CliRunner
 
+from tests.python.cli_helpers import action_to_command
 from yamb_env.actions import announce, reroll, write
-from yamb_env.cli import app, play
-from yamb_env.cli.play import CommandError, action_to_command, explain_illegal, parse_command
-from yamb_env.cli.render import board_view, column_summary, dice_text, hints
+from yamb_env.cli.play import CommandError, explain_illegal, parse_command
 from yamb_env.env import YambEnv
-from yamb_env.render import render_state
 
 Obs = dict[str, Any]
-RUNNER = CliRunner(env={"NO_COLOR": "1", "COLUMNS": "100"})
 
 
 def pocetak(seed: int = 42) -> tuple[YambEnv, Obs, NDArray[np.bool_]]:
@@ -318,207 +311,5 @@ def test_svojstvo_nedopustena_akcija_ima_objasnjenje(p: Igranje) -> None:
         assert poruka.strip() != ""
         assert not poruka.startswith("Potez „"), f"opća poruka za akciju {a}: {poruka}"
         if a != 0:
-            # parser baca istu poruku, pa petlja igre nikad ne pozove env.step
+            # parser baca istu poruku, pa sučelje nikad ne pozove env.step
             assert greska(action_to_command(a, obs), obs, mask) == poruka
-
-
-# --- petlja igre (`yamb play`) ---
-
-
-def pokreni_play(ulaz: str, *argumenti: str) -> Any:
-    return RUNNER.invoke(app, ["play", "--seed", "42", *argumenti], input=ulaz)
-
-
-def naredbe_cijele_partije(seed: int) -> tuple[list[str], int]:
-    """Naredbe nasumičnog igrača za cijelu partiju i njezin konačni rezultat."""
-    env = YambEnv()
-    obs, info = env.reset(seed=seed)
-    rng = np.random.default_rng(seed)
-    naredbe = []
-    gotovo = False
-    while not gotovo:
-        a = int(rng.choice(np.flatnonzero(info["action_mask"])))
-        naredbe.append(action_to_command(a, obs))
-        obs, _, gotovo, _, info = env.step(a)
-    return naredbe, int(info["episode"]["total"])
-
-
-def test_cijela_partija() -> None:
-    naredbe, ukupno = naredbe_cijele_partije(7)
-    rez = RUNNER.invoke(app, ["play", "--seed", "7"], input="\n".join(naredbe) + "\n")
-    assert rez.exit_code == 0
-    assert "Yamb · seed 7 · potez 56/56 · kraj" in rez.output
-    assert f"Kraj partije! Konačni rezultat: {ukupno}" in rez.output
-    assert "Istu partiju ponovi s: yamb play --seed 7" in rez.output
-
-
-def test_zaglavlje_i_dopusteno() -> None:
-    rez = pokreni_play("q\n")
-    assert "Yamb · seed 42 · potez 1/56 · bacanje 1/3 · najava: —" in rez.output
-    assert "Dopušteno:" in rez.output
-    assert "Kockice:  [1]" in rez.output
-
-
-def test_najava_u_zaglavlju() -> None:
-    rez = pokreni_play("n tris\nq\n")
-    assert "najava: tris" in rez.output
-    assert "Najavio si tris — upiši ga sad (u) ili baci ponovno." in rez.output
-
-
-def test_prekid_q() -> None:
-    rez = pokreni_play("q\n")
-    assert rez.exit_code == 0
-    assert "Partija prekinuta (seed 42)." in rez.output
-
-
-def test_prekid_eof() -> None:
-    rez = pokreni_play("")
-    assert rez.exit_code == 1
-    assert "Partija prekinuta (seed 42)." in rez.output
-
-
-def test_pomoc_zamjenjuje_plocu() -> None:
-    rez = pokreni_play("?\n\nq\n")
-    pomoc, ploca = rez.output.split("Prazan redak (Enter) vraća ploču")
-    assert "Pomoć — naredbe  (velika i mala slova nisu bitna)" in pomoc
-    assert "Stupci: d dolje · g gore · s slobodna · n najava" in pomoc
-    assert "Dopušteno:" not in pomoc.split("Pomoć — naredbe")[1]
-    # Enter vraća ploču
-    assert "Dopušteno:" in ploca
-
-
-def test_unsorted() -> None:
-    rez = pokreni_play("q\n", "--unsorted")
-    assert rez.exit_code == 0
-
-
-def test_bez_seeda_ispisuje_stvarni_seed() -> None:
-    rez = RUNNER.invoke(app, ["play"], input="q\n")
-    assert rez.exit_code == 0
-    assert "Partija prekinuta (seed " in rez.output
-
-
-def test_kriv_seed_je_yamb_greska() -> None:
-    rez = RUNNER.invoke(app, ["play", "--seed", "-1"])
-    assert rez.exit_code == 1
-    assert "seed mora biti" in rez.stderr
-
-
-class BrojiKorake(YambEnv):
-    """Pravi `YambEnv` koji broji pozive `step`."""
-
-    koraci = 0
-
-    def step(self, action: int) -> Any:
-        BrojiKorake.koraci += 1
-        return super().step(action)
-
-
-def test_greska_unosa_ne_mijenja_stanje(monkeypatch: pytest.MonkeyPatch) -> None:
-    BrojiKorake.koraci = 0
-    monkeypatch.setattr(play, "YambEnv", BrojiKorake)
-    rez = pokreni_play("x\nb 7\nu d tris\n\nq\n")
-    assert rez.exit_code == 0
-    assert BrojiKorake.koraci == 0
-    assert "✗ Nepoznata naredba „x”. Upiši ? za pomoć." in rez.output
-    assert "✗ Pozicije kockica su 1–5." in rez.output
-    assert "✗ U stupcu dolje sljedeće je polje 1 (stupac se puni redom odozgo)." in rez.output
-    # ekran se iscrta nakon svakog unosa (početni, 3 greške, Enter), a poruka ostaje samo
-    # do sljedećeg unosa
-    assert rez.output.count("Dopušteno:") == 5
-    assert rez.output.count("✗ ") == 3
-
-
-def test_illegal_action_iz_env_step(monkeypatch: pytest.MonkeyPatch) -> None:
-    # parser koji (greškom) propusti nedopuštenu akciju 0; env.step baci IllegalActionError
-    def kriv_parser(text: str, obs: Obs, mask: NDArray[np.bool_]) -> int:
-        return 0
-
-    monkeypatch.setattr(play, "parse_command", kriv_parser)
-    rez = pokreni_play("b 1\nq\n")
-    assert rez.exit_code == 0
-    assert "✗ Odaberi barem jednu kockicu za bacanje." in rez.output
-
-
-# --- prikaz (`yamb_env.cli.render`) ---
-
-
-def ispis(objekt: RenderableType) -> str:
-    """Tekst koji Rich ispiše za `objekt` u terminalu širine 100, bez boja."""
-    console = Console(file=io.StringIO(), width=100, no_color=True)
-    console.print(objekt)
-    return console.file.getvalue()  # type: ignore[attr-defined]
-
-
-def test_board_view_je_tekst_render_state() -> None:
-    env, obs, _ = pocetak()
-    obs, _ = korak(env, write(2, 9))
-    t = board_view(obs["board"], obs["dice"], 1, 9, last_written=(2, 9), next_cells={(0, 0)})
-    ocekivano = render_state(obs["board"], obs["dice"], 1, 9, highlight=(2, 9), status=False)
-    assert t.plain == ocekivano
-
-
-def test_column_summary_i_kockice() -> None:
-    board = np.full((4, 14), -1, dtype=np.int16)
-    board[2, 13] = 80
-    assert column_summary(board).plain == "UKUPNO: 80"
-    kockice = np.array([2, 5, 5, 5, 6], dtype=np.uint8)
-    assert dice_text(kockice, 2).plain == "Kockice:  [1] 2   [2] 5   [3] 5   [4] 5   [5] 6"
-
-
-def test_hints_pocetak_partije() -> None:
-    _, obs, mask = pocetak()
-    tekst = ispis(hints(obs, mask))
-    assert "  bacanje: još 2 (npr. b 1 5 ili z 2 3 4)" in tekst
-    assert "  upis:    dolje 1 → " in tekst
-    assert "  najava:  n <redak> — slobodno: sva polja" in tekst
-    assert max(len(redak) for redak in tekst.splitlines()) <= 100
-
-
-def test_hints_nakon_treceg_bacanja() -> None:
-    env, obs, mask = pocetak()
-    obs, mask = korak(env, reroll(1))
-    obs, mask = korak(env, reroll(1))
-    tekst = ispis(hints(obs, mask))
-    assert "  bacanje: nema više (3/3) — upiši rezultat" in tekst
-    assert "  najava:  nije moguća (samo odmah nakon 1. bacanja)" in tekst
-
-
-def test_hints_slobodno_u_najavi() -> None:
-    env, obs, mask = pocetak()
-    obs, mask = korak(env, announce(9))
-    obs, mask = korak(env, write(3, 9))
-    tekst = ispis(hints(obs, mask))
-    assert "  najava:  n <redak> — slobodno: 1, 2, 3, 4, 5, 6, max, min, dva para, skala" in tekst
-
-
-def test_hints_najava_aktivna() -> None:
-    env, obs, mask = pocetak()
-    obs, mask = korak(env, announce(9))
-    tekst = ispis(hints(obs, mask))
-    assert "  upis:    najava tris → " in tekst
-    assert "  Najavio si tris — upiši ga sad (u) ili baci ponovno." in tekst
-    assert "slobodna:" not in tekst
-
-
-def test_hints_prisilna_najava() -> None:
-    obs, mask = do_prisilne_najave()
-    tekst = ispis(hints(obs, mask))
-    assert "  Ostao je samo stupac najava: najprije najavi polje (n <redak>)." in tekst
-    assert "  najava:  1, 2, 3" in tekst
-    # maska ne dopušta ni bacanje ni upis (P21), pa ih nema ni u popisu
-    assert "bacanje:" not in tekst
-    assert "upis:" not in tekst
-
-
-def test_hints_samo_slobodna_i_pun_stupac_najava() -> None:
-    board = np.full((4, 14), -1, dtype=np.int16)
-    board[0] = 1
-    board[1] = 1
-    board[3] = 1
-    mask = np.zeros(102, dtype=np.bool_)
-    mask[write(2, 0)] = True
-    tekst = ispis(hints(rucno_stanje(board), mask))
-    # bez dolje i gore redak slobodne nosi oznaku „upis:”
-    assert "  upis:    slobodna: 1 → 1" in tekst
-    assert "  najava:  stupac najava je pun" in tekst

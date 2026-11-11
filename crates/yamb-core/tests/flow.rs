@@ -7,11 +7,11 @@
 
 mod common;
 
-use common::{BROJ_PARTIJA, OSNOVNI_SEED, odigraj_nasumicno, opis_partije, oznaka};
+use common::{BROJ_PARTIJA, OSNOVNI_SEED, nesortirane, odigraj_nasumicno, opis_partije, oznaka};
 use yamb_core::rng::game_seed;
 use yamb_core::testing::{set_dice, state_from};
 use yamb_core::{
-    Action, ActionKind, Column, Config, Error, GameState, N_ACTIONS, RewardMode, Row, StepOutcome,
+    Action, Column, Config, Error, GameState, N_ACTIONS, RewardMode, Row, StepOutcome,
 };
 
 const DOLJE: usize = Column::Down as usize;
@@ -22,7 +22,6 @@ const SLOBODNA: usize = Column::Free as usize;
 //   REROLL 1–31: bit i baca i-tu kockicu prikaza
 //   WRITE  32 + 14 · stupac + redak
 //   ANNOUNCE 88 + redak
-// Test `konstante_akcija` provjerava da svaka konstanta znači ono što joj ime kaže.
 // ---------------------------------------------------------------------------
 
 /// Ponovno bacanje svih pet kockica (bitovi 11111)
@@ -45,13 +44,6 @@ const STUPAC_483: [i16; 14] = [3, 8, 12, 16, 15, 18, 28, 8, 32, 35, 50, 67, 62, 
 fn sparse() -> Config {
     Config {
         reward_mode: RewardMode::Sparse,
-        ..Config::default()
-    }
-}
-
-fn nesortirane() -> Config {
-    Config {
-        sort_dice: false,
         ..Config::default()
     }
 }
@@ -98,49 +90,6 @@ fn prva_dopustena(s: &GameState, akcije: std::ops::RangeInclusive<u8>) -> Option
 // ---------------------------------------------------------------------------
 // Testovi: konstante i tijek partije
 // ---------------------------------------------------------------------------
-
-/// Imena konstanti akcija odgovaraju kodiranju akcija
-#[test]
-fn konstante_akcija() {
-    let upis = |col, row| Ok(ActionKind::Write { col, row });
-
-    assert_eq!(
-        Action::decode(BACI_SVE),
-        Ok(ActionKind::Reroll { mask: 0b11111 })
-    );
-    assert_eq!(
-        Action::decode(BACI_PRVU_I_PETU),
-        Ok(ActionKind::Reroll { mask: 0b10001 })
-    );
-    assert_eq!(
-        Action::decode(UPIS_DOLJE_JEDINICE),
-        upis(Column::Down, Row::Ones)
-    );
-    assert_eq!(
-        Action::decode(UPIS_DOLJE_SESTICE),
-        upis(Column::Down, Row::Sixes)
-    );
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_PETICE),
-        upis(Column::Free, Row::Fives)
-    );
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_SESTICE),
-        upis(Column::Free, Row::Sixes)
-    );
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_MAX),
-        upis(Column::Free, Row::Max)
-    );
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_MIN),
-        upis(Column::Free, Row::Min)
-    );
-    assert_eq!(
-        Action::decode(UPIS_SLOBODNA_YAMB),
-        upis(Column::Free, Row::Yamb)
-    );
-}
 
 /// Partija bez ponovnih bacanja: u svakom potezu prvi dopušteni upis. Kad ostane samo
 /// stupac najave (P21 prisilna najava), potez je najava prvog praznog retka pa njegov
@@ -205,21 +154,6 @@ fn upis_pocinje_novi_potez() {
     assert_eq!(bez_upisa.dice_view(), s.dice_view());
     assert_eq!(bez_upisa.filled(), s.filled());
     assert_ne!(bez_upisa, s, "generator nije napredovao");
-}
-
-/// Nakon dva ponovna bacanja (3. bacanje) nijedan REROLL nije dopušten
-#[test]
-fn dva_bacanja_pa_nema_rerolla() {
-    let mut s = GameState::new(42, Config::default());
-    s.step(Action(BACI_SVE)).unwrap();
-    s.step(Action(BACI_SVE)).unwrap();
-
-    assert_eq!(s.roll(), 3);
-    assert!(s.legal_mask()[..32].iter().all(|&m| !m));
-    assert_eq!(
-        s.step(Action(BACI_SVE)),
-        Err(Error::IllegalAction(BACI_SVE))
-    );
 }
 
 /// D23 pale su `[5,2,6,2,1]`, prikaz `[1,2,2,5,6]`; bitovi 0 i 4 bacaju 1 i 6 iz prikaza

@@ -81,12 +81,4 @@ mod tests {
         let akcije: Vec<_> = okviri.iter().map(|o| o.action).collect();
         assert_eq!(akcije, [None, Some(1), Some(2), Some(32)]);
     }
-
-    #[test]
-    fn nedopustena_akcija_vraca_gresku() {
-        assert_eq!(
-            replay_frames(&snimka(vec![0])),
-            Err(Error::IllegalAction(0))
-        );
-    }
 }

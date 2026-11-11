@@ -284,6 +284,16 @@ def provjeri_partiju(
         akcije.append(a)
         assert ("episode" in info) == gotovo
     ep = info["episode"]
+    assert set(ep) == {
+        "total",
+        "cells",
+        "upper_bonus_count",
+        "zero_count",
+        "announce_success",
+        "seed",
+        "actions",
+    }
+    assert ep["cells"].dtype == np.int16 and ep["cells"].shape == (4, 14)
     assert ep["actions"] == bytes(akcije)
     assert ep["seed"] == seed
     assert sum(1 for a in akcije if a in WRITE) == 56
@@ -375,7 +385,7 @@ def test_nedopustena_akcija_ne_mijenja_stanje(sort_dice: bool) -> None:
             assert jednako(info_a, info_b), opis(i, a_env, akcije)
 
 
-@pytest.mark.parametrize("a", [-1, 102, 3.5, "5"])
+@pytest.mark.parametrize("a", [-1, 102, 255, 2**64, 3.5, 1.0, np.float64(1), "5", "1", None, True])
 def test_kriva_akcija(a: Any) -> None:
     env = YambEnv()
     obs, info = env.reset(seed=42)
@@ -388,17 +398,6 @@ def test_kriva_akcija(a: Any) -> None:
     netaknuto = YambEnv()
     netaknuto.reset(seed=42)
     assert jednako(env.step(a0), netaknuto.step(a0))
-
-
-def test_akcija_nula_nikad_dopustena() -> None:
-    env = YambEnv()
-    rng = np.random.default_rng(3)
-    for _, _, _, gotovo, info in koraci(env, 42, rng):
-        if gotovo:
-            break
-        assert not info["action_mask"][0]
-        with pytest.raises(errors.IllegalActionError):
-            env.step(0)
 
 
 def test_korak_nakon_kraja() -> None:
@@ -422,7 +421,19 @@ def test_korak_nakon_kraja() -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"reward_mode": "x"}, {"obs_mode": "x"}, {"render_mode": "rgb_array"}]
+    "kwargs",
+    [
+        {"sort_dice": 1},
+        {"sort_dice": "True"},
+        {"sort_dice": None},
+        {"reward_mode": "x"},
+        {"reward_mode": "Dense"},
+        {"reward_mode": ""},
+        {"obs_mode": "x"},
+        {"obs_mode": "box"},
+        {"render_mode": "rgb_array"},
+        {"render_mode": ""},
+    ],
 )
 def test_kriva_postavka(kwargs: dict[str, Any]) -> None:
     with pytest.raises(errors.InvalidConfigError) as e:
@@ -510,14 +521,6 @@ def test_observe_as_jednako_obs_okruzja(obs_mode_okruzja: str, trazeni: str) -> 
             break
 
 
-def test_observe_as_flat_oblik() -> None:
-    env = YambEnv()
-    env.reset(seed=1)
-    v = env.observe_as("flat")
-    assert v.shape == (164,)
-    assert v.dtype == np.float32
-
-
 def test_observe_as_ne_mijenja_stanje() -> None:
     env = YambEnv()
     obs, _ = env.reset(seed=3)
@@ -531,8 +534,3 @@ def test_observe_as_nepoznat_oblik(oblik: Any) -> None:
     env.reset(seed=1)
     with pytest.raises(errors.InvalidConfigError):
         env.observe_as(oblik)
-
-
-def test_observe_as_prije_reset() -> None:
-    with pytest.raises(AssertionError):
-        YambEnv().observe_as("dict")

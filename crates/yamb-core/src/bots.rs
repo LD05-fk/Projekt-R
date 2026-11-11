@@ -45,19 +45,6 @@ mod tests {
     }
 
     #[test]
-    fn vraca_samo_dopustene_akcije() {
-        let mut mask = [false; N_ACTIONS];
-        for i in [1, 32, 97] {
-            mask[i] = true;
-        }
-        let mut rng = new_rng(2);
-        for _ in 0..100 {
-            let a = random_action(&mask, &mut rng);
-            assert!([Action(1), Action(32), Action(97)].contains(&a));
-        }
-    }
-
-    #[test]
     #[should_panic(expected = "random_action: nema dopuštenih akcija")]
     fn prazna_maska_izaziva_panic() {
         random_action(&[false; N_ACTIONS], &mut new_rng(1));

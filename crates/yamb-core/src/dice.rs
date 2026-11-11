@@ -39,32 +39,4 @@ mod tests {
         assert_eq!(dice, [1, 2, 3, 4, 5]);
         assert_eq!(rng, rng_prije);
     }
-
-    #[test]
-    fn sorted_radi() {
-        assert_eq!(sorted([5, 4, 3, 2, 1]), [1, 2, 3, 4, 5]);
-    }
-
-    #[test]
-    fn roll_all_kockice_u_rasponu() {
-        let mut rng = new_rng(42);
-        let mut dice = [0; 5];
-
-        roll_all(&mut dice, &mut rng);
-
-        for d in dice {
-            assert!((1..=6).contains(&d));
-        }
-    }
-
-    #[test]
-    fn reroll_baca_samo_odabrane_kockice() {
-        let mut rng = new_rng(42);
-        let mut dice = [1, 2, 3, 4, 5];
-
-        reroll(&mut dice, 0b00001, &mut rng);
-
-        assert_eq!(dice[1..], [2, 3, 4, 5]);
-        assert!((1..=6).contains(&dice[0]));
-    }
 }

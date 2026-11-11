@@ -1,6 +1,6 @@
-"""Testovi naredbe `yamb play` uz sučelje v2 (CLI-01-FE2): izbor sučelja i ispis nakon izlaska.
+"""Testovi naredbe `yamb play` (CLI-01-FE2): pokretanje sučelja i ispis nakon izlaska.
 
-CliRunner nije terminal, pa `yamb play` uvijek bira staro sučelje. Dio koji pokreće Textual
+CliRunner nije terminal, pa kroz njega `yamb play` samo javi grešku. Dio koji pokreće Textual
 (`_igraj_tui`) ispituje se tako da se `YambApp.run` zamijeni funkcijom koja vraća zadani Ishod.
 """
 
@@ -26,21 +26,31 @@ def zamijeni_run(monkeypatch: pytest.MonkeyPatch, ishod: Ishod | None) -> None:
     monkeypatch.setattr(YambApp, "run", lazni_run)
 
 
-# --- izbor sučelja ---
+# --- pokretanje ---
 
 
-def test_naredbe_koristi_staro_sucelje() -> None:
-    """`--naredbe` radi kao staro sučelje: prompt i izlaz s q."""
-    rez = RUNNER.invoke(app, ["play", "--naredbe", "--seed", "42"], input="q\n")
-    assert rez.exit_code == 0
-    assert "Partija prekinuta (seed 42)." in rez.output
+def u_terminalu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ulaz i izlaz se predstavljaju kao pravi terminal."""
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
 
 
-def test_bez_terminala_koristi_staro_sucelje() -> None:
-    """Bez TTY-ja (CliRunner) `yamb play` je staro sučelje čak i bez `--naredbe`."""
-    rez = RUNNER.invoke(app, ["play", "--seed", "42"], input="q\n")
-    assert rez.exit_code == 0
-    assert "Partija prekinuta (seed 42)." in rez.output
+def test_bez_terminala_izlazi_s_kodom_2() -> None:
+    """Bez TTY-ja (CliRunner) `yamb play` ne pokreće igru, nego javi da treba terminal."""
+    rez = RUNNER.invoke(app, ["play", "--seed", "42"])
+    assert rez.exit_code == 2
+    assert "yamb play radi samo u terminalu" in rez.stderr
+
+
+def test_kriv_seed_je_yamb_greska(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--seed -1` je greška okružja: poruka u stderr i kod 1, prije nego se sučelje pokrene."""
+    u_terminalu(monkeypatch)
+    with pytest.raises(typer.Exit) as info:
+        play.play(seed=-1)
+    assert info.value.exit_code == 1
+    assert "seed mora biti" in capsys.readouterr().err
 
 
 def test_u_terminalu_zastavica_tutorial_stize_do_aplikacije(
@@ -54,8 +64,7 @@ def test_u_terminalu_zastavica_tutorial_stize_do_aplikacije(
         return Ishod(42, 0, "kraj")
 
     monkeypatch.setattr(YambApp, "run", lazni_run)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    u_terminalu(monkeypatch)
     play.play(seed=42, tutorial=True)
     assert pokrenute == [True]
 

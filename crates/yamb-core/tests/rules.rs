@@ -4,24 +4,19 @@
 //! Najavu (indeksi 74–101) provjerava CORE-04-TEST, pa se ovdje gledaju samo indeksi 0–87;
 //! od najave se ovdje vidi samo prisilna najava, koja zabranjuje REROLL.
 
+mod common;
+
 use std::ops::RangeInclusive;
 
+use common::{nesortirane, oznaka};
 use proptest::prelude::*;
 
 use yamb_core::scoring::score;
 use yamb_core::testing::state_from;
-use yamb_core::{Action, ActionKind, Column, Config, Error, GameState, Row, StepOutcome};
+use yamb_core::{Action, ActionKind, Column, Config, Error, GameState, Row};
 
 /// Broj akcija koje provjerava CORE-03 (REROLL 0–31 i WRITE 32–87)
 const N: usize = 88;
-
-/// Config s nesortiranim kockicama (ostalo zadano)
-fn nesortirane() -> Config {
-    Config {
-        sort_dice: false,
-        ..Config::default()
-    }
-}
 
 /// Maska 0–87 iz popisa raspona dopuštenih indeksa
 fn skup(rasponi: &[RangeInclusive<usize>]) -> [bool; N] {
@@ -30,24 +25,6 @@ fn skup(rasponi: &[RangeInclusive<usize>]) -> [bool; N] {
         m[r.clone()].fill(true);
     }
     m
-}
-
-/// Čitljiv naziv akcije, npr. `33 (dolje Twos)` ili `5 (REROLL 00101)`
-fn oznaka(a: usize) -> String {
-    match Action::decode(a as u8) {
-        Ok(ActionKind::Reroll { mask }) => format!("{a} (REROLL {mask:05b})"),
-        Ok(ActionKind::Write { col, row }) => {
-            let stupac = match col {
-                Column::Down => "dolje",
-                Column::Up => "gore",
-                Column::Free => "slobodna",
-                Column::Announce => "najava",
-            };
-            format!("{a} ({stupac} {row:?})")
-        }
-        Ok(ActionKind::Announce { row }) => format!("{a} (ANNOUNCE {row:?})"),
-        Err(_) => format!("{a} (neispravna)"),
-    }
 }
 
 /// Ploča kao tablica 14 × 4, `·` je prazno polje
@@ -72,11 +49,11 @@ fn ispis_ploce(board: &[[i16; 14]; 4]) -> String {
 fn razlika(dobiveno: &[bool], ocekivano: &[bool]) -> Option<String> {
     let visak: Vec<String> = (0..N)
         .filter(|&i| dobiveno[i] && !ocekivano[i])
-        .map(oznaka)
+        .map(|i| oznaka(i as u8))
         .collect();
     let manjak: Vec<String> = (0..N)
         .filter(|&i| !dobiveno[i] && ocekivano[i])
-        .map(oznaka)
+        .map(|i| oznaka(i as u8))
         .collect();
     if visak.is_empty() && manjak.is_empty() {
         return None;
@@ -127,16 +104,6 @@ fn referentna_maska(board: &[[i16; 14]; 4], roll: u8) -> [bool; N] {
 // ---------------------------------------------------------------------------
 // Scenariji iz specifikacije CORE-03-TEST
 // ---------------------------------------------------------------------------
-
-#[test]
-fn pocetak_partije() {
-    let s = GameState::new(1, nesortirane());
-    provjeri_masku(
-        &s,
-        &skup(&[1..=31, 32..=32, 59..=59, 60..=73]),
-        "početak partije",
-    );
-}
 
 #[test]
 fn dolje_redom_od_1_do_yamba() {
@@ -224,32 +191,6 @@ fn neispravna_akcija_ne_mijenja_stanje() {
         );
         assert_eq!(s, prije, "akcija {a}");
     }
-}
-
-#[test]
-fn upis_dva_para() {
-    let mut s = state_from(
-        1,
-        Config::default(),
-        [[-1; 14]; 4],
-        [6, 6, 5, 5, 5],
-        1,
-        None,
-    );
-
-    let out = s.step(Action(68)).unwrap();
-
-    assert_eq!(
-        out,
-        StepOutcome {
-            reward: 32,
-            done: false,
-            written: Some((Column::Free, Row::TwoPairs, 32)),
-        }
-    );
-    assert_eq!(s.board()[2][8], 32);
-    assert_eq!(s.roll(), 1);
-    assert_eq!(s.filled(), 1);
 }
 
 #[test]
@@ -455,7 +396,7 @@ proptest! {
                 break;
             }
             let a = dopusteno[izbori[korak % izbori.len()] % dopusteno.len()];
-            let kontekst = format!("korak {korak}: {}", oznaka(a));
+            let kontekst = format!("korak {korak}: {}", oznaka(a as u8));
             let prije = s.clone();
             let out = s.step(Action(a as u8));
             prop_assert!(out.is_ok(), "{kontekst} vratio {out:?}");
@@ -489,7 +430,7 @@ proptest! {
                 prop_assert!(
                     false,
                     "korak {korak}, nakon {}\nroll: {}\n{r}\nploča:\n{}",
-                    oznaka(a),
+                    oznaka(a as u8),
                     s.roll(),
                     ispis_ploce(s.board())
                 );

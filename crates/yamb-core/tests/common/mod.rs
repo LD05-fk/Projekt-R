@@ -1,5 +1,5 @@
-//! Zajedničko za integracijske testove CORE-05 (`flow.rs`, `obs.rs`): nasumična
-//! politika, igranje cijele partije i opis partije za poruke pada.
+//! Zajedničko za integracijske testove: nasumična politika, igranje cijele partije,
+//! opis partije i naziv akcije za poruke pada, postavke s nesortiranim kockicama.
 
 // svaka testna datoteka koristi samo dio ovog modula
 #![allow(dead_code)]
@@ -16,6 +16,14 @@ pub const OSNOVNI_SEED: u64 = 20261019;
 pub const BROJ_PARTIJA: u64 = 1000;
 /// Partija ne može imati više koraka (56 upisa, ≤ 2 REROLL-a i ≤ 1 najava po potezu)
 pub const NAJVISE_KORAKA: usize = 56 * 4;
+
+/// Config s nesortiranim kockicama (ostalo zadano)
+pub fn nesortirane() -> Config {
+    Config {
+        sort_dice: false,
+        ..Config::default()
+    }
+}
 
 /// Čitljiv naziv akcije, npr. `64 (slobodna Fives)` ili `17 (REROLL 10001)`
 pub fn oznaka(a: u8) -> String {
