@@ -54,6 +54,19 @@ def test_kraj_partije_ispisuje_rezultat_i_naredbu_za_ponavljanje(
     assert "Istu partiju ponovi s: yamb watch random --seed 42" in izlaz
 
 
+@pytest.mark.parametrize(("kako", "kod"), [("prekid", 0), ("ctrl+c", 1)])
+def test_prekid_ispisuje_poruku_a_kod_ovisi_o_nacinu(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kako: str, kod: int
+) -> None:
+    monkeypatch.setenv("TERM", "dumb")  # bez ANSI kodova u ispisu
+    u_terminalu(monkeypatch)
+    zamijeni_run(monkeypatch, Ishod(42, 0, kako))
+    with pytest.raises(typer.Exit) as info:
+        watch._gledaj("random", 42, None)
+    assert info.value.exit_code == kod
+    assert "Gledanje prekinuto (seed 42)." in capsys.readouterr().out
+
+
 def test_greska_igraca_ide_u_stderr_s_kodom_1(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
