@@ -6,6 +6,7 @@ from textual.widgets import Static
 
 from yamb_env.cli.tui.app import Ishod, YambApp
 from yamb_env.cli.tui.gledanje import Gledanje
+from yamb_env.cli.tui.model import Upis
 from yamb_env.errors import IllegalActionError
 
 
@@ -91,6 +92,11 @@ class WatchApp(YambApp):
         """Kraj partije bez ekrana rekorda: poruka u retku poruke."""
         ukupno = self.gledanje.ukupno()
         self.javi(f"Kraj partije! Konačni rezultat: {ukupno}. Q za izlaz.", dobro=True)
+
+    def poruka_upisa(self, rezultat: Upis) -> None:
+        if rezultat.kraj:
+            return
+        super().poruka_upisa(rezultat)
 
     def action_prekid(self) -> None:
         if self.timer is not None:

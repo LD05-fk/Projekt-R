@@ -86,7 +86,7 @@ async def test_kraj_partije_pokaze_rezultat_i_q_izlazi() -> None:
 
 
 async def test_pauza_nakon_kraja_ne_brise_poruku() -> None:
-    igra, _ = igra_pred_zadnju_odluku()
+    igra, ocekivano = igra_pred_zadnju_odluku()
 
     # veliki delay: brojač se nikad ne okine, a P nakon kraja ne smije mijenjati poruku
     app = WatchApp(igra, 60.0)
@@ -94,5 +94,7 @@ async def test_pauza_nakon_kraja_ne_brise_poruku() -> None:
         await pilot.press("enter")
         poruka = app.query_one("#poruka", Static)
         poruka_prije = str(poruka.render())
+        # poruka o zadnjem upisu (npr. neuspjela najava) ne smije prepisati poruku o kraju
+        assert f"Kraj partije! Konačni rezultat: {ocekivano}" in poruka_prije
         await pilot.press("p")
         assert str(poruka.render()) == poruka_prije
