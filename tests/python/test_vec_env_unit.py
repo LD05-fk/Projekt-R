@@ -167,3 +167,11 @@ def test_step_otpusta_gil() -> None:
         dretva.join()
 
     assert tijekom_koraka > 0
+
+
+def test_close_oznaci_okruzje_zatvorenim() -> None:
+    env = YambVecEnv(4)
+    env.reset(seed=1)
+    env.close()
+    assert env.closed
+    assert env._b is None

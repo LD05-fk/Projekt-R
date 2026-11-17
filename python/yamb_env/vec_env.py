@@ -143,6 +143,9 @@ class YambVecEnv(VectorEnv[Any, NDArray[np.uint8], NDArray[Any]]):
         self._b.sample_legal_into(out)
         return out
 
-    def close(self, **kwargs: Any) -> None:
-        """Otpusti Rust `Batch` i njegove buffere."""
+    def close_extras(self, **kwargs: Any) -> None:
+        """Otpusti Rust `Batch` i njegove buffere.
+
+        Zove ga Gymnasiumov `close()`, koji zatim postavi `closed = True`.
+        """
         self._b = None

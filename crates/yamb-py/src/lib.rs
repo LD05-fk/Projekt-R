@@ -279,6 +279,9 @@ impl ObsPogledi<'_> {
 #[pyclass]
 pub struct Batch {
     jezgra: yamb_core::Batch,
+    /// Vlastita kopija akcija koraka. Python dretva smije mijenjati korisnikovo polje
+    /// dok je GIL otpušten, pa bi se akcija mogla promijeniti između provjere i koraka.
+    akcije: Vec<u8>,
     obs: ObsBufferi,
     final_obs: ObsBufferi,
     #[pyo3(get)]
@@ -329,6 +332,7 @@ impl Batch {
 
         Ok(Batch {
             jezgra,
+            akcije: vec![0; n],
             obs,
             final_obs,
             rewards: PyArray1::zeros(py, n, false).unbind(),
@@ -353,6 +357,10 @@ impl Batch {
     }
 
     /// Jedan korak svih partija; rezultat se piše u buffere (bez novih polja), bez GIL-a.
+    ///
+    /// Dok korak traje, objekt je posuđen za pisanje: poziv bilo koje njegove metode
+    /// iz druge Python dretve (npr. `obs_buffers`) tada baca `RuntimeError: Already
+    /// mutably borrowed`. Jedan `Batch` smije koristiti samo jedna dretva.
     fn step_into(&mut self, py: Python<'_>, actions: &Bound<'_, PyAny>) -> PyResult<()> {
         let n = self.jezgra.num_envs();
         let neispravno = || {
@@ -367,6 +375,8 @@ impl Batch {
         if akcije.len() != n {
             return Err(neispravno());
         }
+        // Kopija dok još držimo GIL; bez GIL-a se koristi samo self.akcije
+        self.akcije.copy_from_slice(akcije);
 
         // Pisivi pogledi moraju nastati prije detach: bez GIL-a se ne smiju dirati Python objekti
         let mut obs = self.obs.pogledi(py);
@@ -394,6 +404,7 @@ impl Batch {
         };
 
         let jezgra = &mut self.jezgra;
+        let akcije = &self.akcije;
         let ishod = py.detach(|| jezgra.step(akcije, &mut izlaz));
 
         match ishod {

@@ -154,6 +154,61 @@ fn zavrsni_rezultat(game: &GameState) -> ZavrsniRezultat {
     z
 }
 
+/// Paničari ako `out` nema točno n komada. Prekratak buffer bi inače tiho
+/// preskočio zadnje partije (paralelni zip stane na najkraćem nizu).
+fn provjeri_obs_buffere(out: &ObsOut<'_>, n: usize) {
+    match out {
+        ObsOut::Flat(v) => assert_eq!(v.len(), n * FLAT_OBS_DIM, "obs: krivi broj elemenata"),
+        ObsOut::Dict {
+            board,
+            dice,
+            roll,
+            announced,
+            turn,
+        } => {
+            assert_eq!(board.len(), n * N_CELLS, "obs.board: krivi broj elemenata");
+            assert_eq!(dice.len(), n * N_DICE, "obs.dice: krivi broj elemenata");
+            assert_eq!(roll.len(), n, "obs.roll: krivi broj elemenata");
+            assert_eq!(announced.len(), n, "obs.announced: krivi broj elemenata");
+            assert_eq!(turn.len(), n, "obs.turn: krivi broj elemenata");
+        }
+    }
+}
+
+/// Paničari ako ijedan buffer u `out` nema točnu duljinu za n partija.
+fn provjeri_buffere(out: &BatchOut<'_>, n: usize) {
+    provjeri_obs_buffere(&out.obs, n);
+    provjeri_obs_buffere(&out.final_obs, n);
+    assert_eq!(out.rewards.len(), n, "rewards: krivi broj elemenata");
+    assert_eq!(out.terminated.len(), n, "terminated: krivi broj elemenata");
+    assert_eq!(
+        out.final_totals.len(),
+        n,
+        "final_totals: krivi broj elemenata"
+    );
+    assert_eq!(
+        out.final_board.len(),
+        n * N_CELLS,
+        "final_board: krivi broj elemenata"
+    );
+    assert_eq!(
+        out.final_upper_bonus_count.len(),
+        n,
+        "final_upper_bonus_count: krivi broj elemenata"
+    );
+    assert_eq!(
+        out.final_zero_count.len(),
+        n,
+        "final_zero_count: krivi broj elemenata"
+    );
+    assert_eq!(
+        out.final_announce_success.len(),
+        n,
+        "final_announce_success: krivi broj elemenata"
+    );
+    assert_eq!(out.final_seed.len(), n, "final_seed: krivi broj elemenata");
+}
+
 /// n partija koje se igraju istovremeno, s autoresetom završenih.
 pub struct Batch {
     games: Vec<GameState>, // jedna partija po mjestu
@@ -221,6 +276,7 @@ impl Batch {
 
     /// Trenutna opažanja svih partija u `out` (PyO3 sloj tako puni početna opažanja).
     pub fn write_obs(&self, out: &mut ObsOut<'_>) {
+        provjeri_obs_buffere(out, self.games.len());
         self.pool.install(|| write_obs_all(&self.games, out, None));
     }
 
@@ -249,6 +305,8 @@ impl Batch {
     /// Jedan korak svih n partija s autoresetom završenih (SAME_STEP).
     pub fn step(&mut self, actions: &[u8], out: &mut BatchOut<'_>) -> Result<(), BatchError> {
         // 1. Sve akcije ispravne, ili se ništa ne mijenja
+        // Krivi bufferi su programska greška pozivatelja (panic), a krive akcije greška korisnika (Err)
+        provjeri_buffere(out, self.games.len());
         self.provjeri(actions)?;
 
         let n = self.games.len() as u64;
@@ -326,6 +384,11 @@ impl Batch {
 
     /// Maske dopuštenih akcija svih partija u `out` (n · 102, komad i = partija i).
     pub fn legal_masks(&self, out: &mut [bool]) {
+        assert_eq!(
+            out.len(),
+            self.games.len() * N_ACTIONS,
+            "maske: krivi broj elemenata"
+        );
         self.pool.install(|| {
             out.par_chunks_mut(N_ACTIONS)
                 .enumerate()
@@ -337,6 +400,7 @@ impl Batch {
 
     /// Nasumična dopuštena akcija za svaku partiju, s RNG-om tog mjesta.
     pub fn sample_legal(&mut self, out: &mut [u8]) {
+        assert_eq!(out.len(), self.games.len(), "akcije: krivi broj elemenata");
         let games = &self.games;
         let rngs = &mut self.rngs;
 
@@ -468,6 +532,17 @@ mod tests {
         assert_eq!(opazanja(&b), prije);
         b.step(&dobre, &mut buf.out()).unwrap();
         assert_ne!(opazanja(&b), prije);
+    }
+
+    #[test]
+    #[should_panic(expected = "rewards: krivi broj elemenata")]
+    fn step_odbija_prekratak_buffer() {
+        let mut b = Batch::new(4, 1, Config::default(), 1).unwrap();
+        let mut buf = Bufferi::novi(4);
+        buf.rewards.pop();
+        let mut akcije = vec![0; 4];
+        b.sample_legal(&mut akcije);
+        let _ = b.step(&akcije, &mut buf.out());
     }
 
     #[test]
