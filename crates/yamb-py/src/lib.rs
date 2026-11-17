@@ -1,13 +1,16 @@
 //! PyO3 most između `yamb-core` i Python paketa `yamb_env` (modul `yamb_env._core`).
 
 use numpy::ndarray::{Array2, arr0};
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2};
+use numpy::{
+    IntoPyArray, PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
+    PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use yamb_core::{
-    Action, Config, FLAT_OBS_DIM, GameState, N_CELLS, N_COLS, N_DICE, N_ROWS, ObsDictMut,
-    RewardMode, Row, scoring,
+    Action, BatchOut, Config, FLAT_OBS_DIM, GameState, N_ACTIONS, N_CELLS, N_COLS, N_DICE, N_ROWS,
+    ObsDictMut, ObsOut, RewardMode, Row, scoring,
 };
 
 /// Napravi instancu klase `ime_klase` iz `yamb_env.errors` kao `PyErr`.
@@ -32,6 +35,19 @@ fn u_python(py: Python<'_>, e: yamb_core::Error) -> PyErr {
     python_greska(py, ime, e.to_string())
 }
 
+/// Tekst `reward_mode` iz Pythona u `RewardMode`; dijele ga `Game` i `Batch`.
+fn procitaj_reward_mode(py: Python<'_>, reward_mode: &str) -> PyResult<RewardMode> {
+    match reward_mode {
+        "dense" => Ok(RewardMode::Dense),
+        "sparse" => Ok(RewardMode::Sparse),
+        ostalo => Err(python_greska(
+            py,
+            "InvalidConfigError",
+            format!("neispravan reward_mode '{ostalo}' (dopušteno 'dense' ili 'sparse')"),
+        )),
+    }
+}
+
 #[pyclass]
 pub struct Game {
     stanje: GameState,
@@ -54,17 +70,7 @@ impl Game {
             )
         })?;
 
-        let reward_mode = match reward_mode {
-            "dense" => RewardMode::Dense,
-            "sparse" => RewardMode::Sparse,
-            ostalo => {
-                return Err(python_greska(
-                    py,
-                    "InvalidConfigError",
-                    format!("neispravan reward_mode '{ostalo}' (dopušteno 'dense' ili 'sparse')"),
-                ));
-            }
-        };
+        let reward_mode = procitaj_reward_mode(py, reward_mode)?;
 
         Ok(Game {
             stanje: GameState::new(
@@ -156,6 +162,299 @@ impl Game {
     }
 }
 
+/// NumPy bufferi opažanja za svih n partija; alociraju se jednom, u `Batch::new`.
+enum ObsBufferi {
+    Dict {
+        board: Py<PyArray3<i16>>,    // (n, 4, 14)
+        dice: Py<PyArray2<u8>>,      // (n, 5)
+        roll: Py<PyArray1<i8>>,      // (n,)
+        announced: Py<PyArray1<i8>>, // (n,)
+        turn: Py<PyArray1<i16>>,     // (n,)
+    },
+    Flat(Py<PyArray2<f32>>), // (n, 164)
+}
+
+/// Pisivi pogledi na `ObsBufferi` dok traje jedan poziv u Rust.
+/// Dok pogled postoji, numpy ne dopušta drugi pisivi pogled na isto polje.
+enum ObsPogledi<'py> {
+    Dict {
+        board: PyReadwriteArray3<'py, i16>,
+        dice: PyReadwriteArray2<'py, u8>,
+        roll: PyReadwriteArray1<'py, i8>,
+        announced: PyReadwriteArray1<'py, i8>,
+        turn: PyReadwriteArray1<'py, i16>,
+    },
+    Flat(PyReadwriteArray2<'py, f32>),
+}
+
+impl ObsBufferi {
+    /// Nulti bufferi za n partija u načinu `obs_mode` ("dict" ili "flat").
+    fn novi(py: Python<'_>, n: usize, obs_mode: &str) -> PyResult<ObsBufferi> {
+        match obs_mode {
+            "dict" => Ok(ObsBufferi::Dict {
+                board: PyArray3::zeros(py, [n, N_COLS, N_ROWS], false).unbind(),
+                dice: PyArray2::zeros(py, [n, N_DICE], false).unbind(),
+                roll: PyArray1::zeros(py, n, false).unbind(),
+                announced: PyArray1::zeros(py, n, false).unbind(),
+                turn: PyArray1::zeros(py, n, false).unbind(),
+            }),
+            "flat" => Ok(ObsBufferi::Flat(
+                PyArray2::zeros(py, [n, FLAT_OBS_DIM], false).unbind(),
+            )),
+            ostalo => Err(python_greska(
+                py,
+                "InvalidConfigError",
+                format!("neispravan obs_mode '{ostalo}' (dopušteno 'dict' ili 'flat')"),
+            )),
+        }
+    }
+
+    /// Pisivi pogledi na sve buffere.
+    fn pogledi<'py>(&self, py: Python<'py>) -> ObsPogledi<'py> {
+        match self {
+            ObsBufferi::Dict {
+                board,
+                dice,
+                roll,
+                announced,
+                turn,
+            } => ObsPogledi::Dict {
+                board: board.bind(py).readwrite(),
+                dice: dice.bind(py).readwrite(),
+                roll: roll.bind(py).readwrite(),
+                announced: announced.bind(py).readwrite(),
+                turn: turn.bind(py).readwrite(),
+            },
+            ObsBufferi::Flat(v) => ObsPogledi::Flat(v.bind(py).readwrite()),
+        }
+    }
+
+    /// Buffere kao Python objekt: rječnik polja ("dict") ili jedno polje ("flat").
+    /// Vraća ISTE NumPy objekte, ne kopije (`clone` kopira samo referencu).
+    fn u_python<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match self {
+            ObsBufferi::Dict {
+                board,
+                dice,
+                roll,
+                announced,
+                turn,
+            } => {
+                let d = PyDict::new(py);
+                d.set_item("board", board.bind(py).clone())?;
+                d.set_item("dice", dice.bind(py).clone())?;
+                d.set_item("roll", roll.bind(py).clone())?;
+                d.set_item("announced", announced.bind(py).clone())?;
+                d.set_item("turn", turn.bind(py).clone())?;
+                Ok(d.into_any())
+            }
+            ObsBufferi::Flat(v) => Ok(v.bind(py).clone().into_any()),
+        }
+    }
+}
+
+impl ObsPogledi<'_> {
+    /// Slice-ovi za `yamb_core::ObsOut`, posuđeni iz pogleda.
+    fn kao_obs_out(&mut self) -> PyResult<ObsOut<'_>> {
+        match self {
+            ObsPogledi::Dict {
+                board,
+                dice,
+                roll,
+                announced,
+                turn,
+            } => Ok(ObsOut::Dict {
+                board: board.as_slice_mut()?,
+                dice: dice.as_slice_mut()?,
+                roll: roll.as_slice_mut()?,
+                announced: announced.as_slice_mut()?,
+                turn: turn.as_slice_mut()?,
+            }),
+            ObsPogledi::Flat(v) => Ok(ObsOut::Flat(v.as_slice_mut()?)),
+        }
+    }
+}
+
+/// n partija odjednom (`yamb_core::Batch`) s NumPy bufferima koje Python čita bez kopiranja.
+#[pyclass]
+pub struct Batch {
+    jezgra: yamb_core::Batch,
+    /// Vlastita kopija akcija koraka. Python dretva smije mijenjati korisnikovo polje
+    /// dok je GIL otpušten, pa bi se akcija mogla promijeniti između provjere i koraka.
+    akcije: Vec<u8>,
+    obs: ObsBufferi,
+    final_obs: ObsBufferi,
+    #[pyo3(get)]
+    rewards: Py<PyArray1<f32>>,
+    #[pyo3(get)]
+    terminated: Py<PyArray1<bool>>,
+    #[pyo3(get)]
+    final_totals: Py<PyArray1<i32>>,
+    #[pyo3(get)]
+    final_board: Py<PyArray3<i16>>, // (n, 4, 14)
+    #[pyo3(get)]
+    final_upper_bonus_count: Py<PyArray1<i8>>,
+    #[pyo3(get)]
+    final_zero_count: Py<PyArray1<i8>>,
+    #[pyo3(get)]
+    final_announce_success: Py<PyArray1<i8>>,
+    #[pyo3(get)]
+    final_seed: Py<PyArray1<u64>>,
+}
+
+#[pymethods]
+impl Batch {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        n: usize,
+        base_seed: u64,
+        sort_dice: bool,
+        reward_mode: &str,
+        obs_mode: &str,
+        num_threads: usize,
+    ) -> PyResult<Batch> {
+        let config = Config {
+            sort_dice,
+            reward_mode: procitaj_reward_mode(py, reward_mode)?,
+        };
+        let jezgra = yamb_core::Batch::new(n, base_seed, config, num_threads)
+            .map_err(|e| u_python(py, e))?;
+        let obs = ObsBufferi::novi(py, n, obs_mode)?;
+        let final_obs = ObsBufferi::novi(py, n, obs_mode)?;
+
+        // Početna opažanja, da obs_buffers() vrijedi i prije prvog koraka
+        {
+            let mut pogledi = obs.pogledi(py);
+            let mut obs_out = pogledi.kao_obs_out()?;
+            jezgra.write_obs(&mut obs_out);
+        }
+
+        Ok(Batch {
+            jezgra,
+            akcije: vec![0; n],
+            obs,
+            final_obs,
+            rewards: PyArray1::zeros(py, n, false).unbind(),
+            terminated: PyArray1::zeros(py, n, false).unbind(),
+            final_totals: PyArray1::zeros(py, n, false).unbind(),
+            final_board: PyArray3::zeros(py, [n, N_COLS, N_ROWS], false).unbind(),
+            final_upper_bonus_count: PyArray1::zeros(py, n, false).unbind(),
+            final_zero_count: PyArray1::zeros(py, n, false).unbind(),
+            final_announce_success: PyArray1::zeros(py, n, false).unbind(),
+            final_seed: PyArray1::zeros(py, n, false).unbind(),
+        })
+    }
+
+    /// Bufferi opažanja nakon zadnjeg koraka (isti objekti pri svakom pozivu).
+    fn obs_buffers<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.obs.u_python(py)
+    }
+
+    /// Završna opažanja partija koje su završile u zadnjem koraku (nule za ostale).
+    fn final_obs_buffers<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.final_obs.u_python(py)
+    }
+
+    /// Jedan korak svih partija; rezultat se piše u buffere (bez novih polja), bez GIL-a.
+    ///
+    /// Dok korak traje, objekt je posuđen za pisanje: poziv bilo koje njegove metode
+    /// iz druge Python dretve (npr. `obs_buffers`) tada baca `RuntimeError: Already
+    /// mutably borrowed`. Jedan `Batch` smije koristiti samo jedna dretva.
+    fn step_into(&mut self, py: Python<'_>, actions: &Bound<'_, PyAny>) -> PyResult<()> {
+        let n = self.jezgra.num_envs();
+        let neispravno = || {
+            python_greska(
+                py,
+                "InvalidActionError",
+                format!("akcije moraju biti NumPy polje uint8 oblika ({n},)"),
+            )
+        };
+        let akcije: PyReadonlyArray1<u8> = actions.extract().map_err(|_| neispravno())?;
+        let akcije = akcije.as_slice().map_err(|_| neispravno())?;
+        if akcije.len() != n {
+            return Err(neispravno());
+        }
+        // Kopija dok još držimo GIL; bez GIL-a se koristi samo self.akcije
+        self.akcije.copy_from_slice(akcije);
+
+        // Pisivi pogledi moraju nastati prije detach: bez GIL-a se ne smiju dirati Python objekti
+        let mut obs = self.obs.pogledi(py);
+        let mut final_obs = self.final_obs.pogledi(py);
+        let mut rewards = self.rewards.bind(py).readwrite();
+        let mut terminated = self.terminated.bind(py).readwrite();
+        let mut final_totals = self.final_totals.bind(py).readwrite();
+        let mut final_board = self.final_board.bind(py).readwrite();
+        let mut bonus = self.final_upper_bonus_count.bind(py).readwrite();
+        let mut nule = self.final_zero_count.bind(py).readwrite();
+        let mut najave = self.final_announce_success.bind(py).readwrite();
+        let mut final_seed = self.final_seed.bind(py).readwrite();
+
+        let mut izlaz = BatchOut {
+            obs: obs.kao_obs_out()?,
+            final_obs: final_obs.kao_obs_out()?,
+            rewards: rewards.as_slice_mut()?,
+            terminated: terminated.as_slice_mut()?,
+            final_totals: final_totals.as_slice_mut()?,
+            final_board: final_board.as_slice_mut()?,
+            final_upper_bonus_count: bonus.as_slice_mut()?,
+            final_zero_count: nule.as_slice_mut()?,
+            final_announce_success: najave.as_slice_mut()?,
+            final_seed: final_seed.as_slice_mut()?,
+        };
+
+        let jezgra = &mut self.jezgra;
+        let akcije = &self.akcije;
+        let ishod = py.detach(|| jezgra.step(akcije, &mut izlaz));
+
+        match ishod {
+            Ok(()) => Ok(()),
+            Err(greska) => {
+                let ime = match greska.error {
+                    yamb_core::Error::IllegalAction(_) => "IllegalActionError",
+                    _ => "InvalidActionError",
+                };
+                let poruka = format!("partija {}: {}", greska.index, greska.error);
+                let iznimka = python_greska(py, ime, poruka);
+                iznimka.value(py).setattr("index", greska.index)?;
+                Err(iznimka)
+            }
+        }
+    }
+
+    /// Maske dopuštenih akcija u `out` (bool[n, 102]), bez GIL-a.
+    fn legal_masks_into(&self, py: Python<'_>, out: &Bound<'_, PyAny>) -> PyResult<()> {
+        let n = self.jezgra.num_envs();
+        let neispravno =
+            || PyValueError::new_err(format!("out mora biti NumPy polje bool oblika ({n}, 102)"));
+        let mut out: PyReadwriteArray2<bool> = out.extract().map_err(|_| neispravno())?;
+        if out.as_array().shape() != [n, N_ACTIONS] {
+            return Err(neispravno());
+        }
+        let slice = out.as_slice_mut().map_err(|_| neispravno())?;
+
+        let jezgra = &self.jezgra;
+        py.detach(|| jezgra.legal_masks(slice));
+        Ok(())
+    }
+
+    /// Nasumična dopuštena akcija po partiji u `out` (uint8[n]), bez GIL-a.
+    fn sample_legal_into(&mut self, py: Python<'_>, out: &Bound<'_, PyAny>) -> PyResult<()> {
+        let n = self.jezgra.num_envs();
+        let neispravno =
+            || PyValueError::new_err(format!("out mora biti NumPy polje uint8 oblika ({n},)"));
+        let mut out: PyReadwriteArray1<u8> = out.extract().map_err(|_| neispravno())?;
+        if out.as_array().len() != n {
+            return Err(neispravno());
+        }
+        let slice = out.as_slice_mut().map_err(|_| neispravno())?;
+
+        let jezgra = &mut self.jezgra;
+        py.detach(|| jezgra.sample_legal(slice));
+        Ok(())
+    }
+}
+
 /// Bodovi za upis kockica `dice` u redak `row`.
 #[pyfunction]
 fn score(row: &Bound<'_, PyAny>, dice: Vec<Bound<'_, PyAny>>) -> PyResult<i16> {
@@ -217,6 +516,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("RULES_VERSION", yamb_core::RULES_VERSION)?;
     m.add_class::<Game>()?;
+    m.add_class::<Batch>()?;
     m.add_function(wrap_pyfunction!(score, m)?)?;
     m.add_function(wrap_pyfunction!(column_totals, m)?)?;
     Ok(())

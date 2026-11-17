@@ -20,3 +20,28 @@ class Game:
 
 def score(row: int, dice: Sequence[int]) -> int: ...
 def column_totals(board: NDArray[np.int16]) -> NDArray[np.int32]: ...
+
+@final
+class Batch:
+    rewards: NDArray[np.float32]
+    terminated: NDArray[np.bool_]
+    final_totals: NDArray[np.int32]
+    final_board: NDArray[np.int16]
+    final_upper_bonus_count: NDArray[np.int8]
+    final_zero_count: NDArray[np.int8]
+    final_announce_success: NDArray[np.int8]
+    final_seed: NDArray[np.uint64]
+    def __init__(
+        self,
+        n: int,
+        base_seed: int,
+        sort_dice: bool,
+        reward_mode: str,
+        obs_mode: str,
+        num_threads: int,
+    ) -> None: ...
+    def obs_buffers(self) -> dict[str, NDArray[Any]] | NDArray[np.float32]: ...
+    def final_obs_buffers(self) -> dict[str, NDArray[Any]] | NDArray[np.float32]: ...
+    def step_into(self, actions: NDArray[np.uint8]) -> None: ...
+    def legal_masks_into(self, out: NDArray[np.bool_]) -> None: ...
+    def sample_legal_into(self, out: NDArray[np.uint8]) -> None: ...
