@@ -28,6 +28,7 @@ dev = [
     "pytest-cov>=7",
     "hypothesis>=6.140",
     "pytest-asyncio>=1.4.1",
+    "scipy>=1.18.1",
 ]
 
 [tool.maturin]
