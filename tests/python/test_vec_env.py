@@ -130,14 +130,15 @@ def test_zbroj_dense_nagrada_izmedu_autoreseta() -> None:
 @pytest.mark.parametrize("greska", ["oblik", "dtype", "raspon", "nedopustena"])
 def test_neispravan_korak_ne_mijenja_nijednu_partiju(greska: str) -> None:
     n, i = 64, 17
+    indeksi = np.arange(n)
     env = YambVecEnv(n, obs_mode="flat", num_threads=1, copy=False)
     kontrola = YambVecEnv(n, obs_mode="flat", num_threads=1)
     pogled, info = env.reset(seed=SEED)
     kontrola.reset(seed=SEED)
     prije = pogled.copy()
     akcije = env.sample_legal_actions()
-    np.testing.assert_array_equal(akcije, kontrola.sample_legal_actions())
-    np.testing.assert_array_equal(info["action_mask"][np.arange(n), akcije], True)
+    _provjeri_bajtove(akcije, kontrola.sample_legal_actions(), indeksi, 1, "actions")
+    np.testing.assert_array_equal(info["action_mask"][indeksi, akcije], True)
 
     if greska == "nedopustena":
         neispravne = akcije.copy()
@@ -156,10 +157,18 @@ def test_neispravan_korak_ne_mijenja_nijednu_partiju(greska: str) -> None:
         with pytest.raises(InvalidActionError):
             env.step(neispravne)
 
-    np.testing.assert_array_equal(pogled, prije)
-    np.testing.assert_array_equal(env.action_masks(), info["action_mask"])
-    np.testing.assert_equal(env.step(akcije), kontrola.step(akcije))
-    np.testing.assert_array_equal(env.sample_legal_actions(), kontrola.sample_legal_actions())
+    _provjeri_bajtove(pogled, prije, indeksi, 1, "obs nakon neispravnog koraka")
+    _provjeri_bajtove(
+        env.action_masks(), info["action_mask"], indeksi, 1, "action_mask nakon neispravnog koraka"
+    )
+    izlaz = env.step(akcije)
+    ocekivano = kontrola.step(akcije)
+    polja = ("obs", "rewards", "terminated", "truncated", "info")
+    for polje, prvi, drugi in zip(polja, izlaz, ocekivano, strict=True):
+        _provjeri_bajtove(prvi, drugi, indeksi, 1, polje)
+    _provjeri_bajtove(
+        env.sample_legal_actions(), kontrola.sample_legal_actions(), indeksi, 2, "actions"
+    )
 
 
 def _provjeri_bajtove(prvi: Any, drugi: Any, indeksi: np.ndarray, korak: int, polje: str) -> None:
@@ -215,6 +224,10 @@ def test_opazanje_je_kopija_ili_zivi_pogled(copy: bool) -> None:
     np.testing.assert_equal(izlaz, kontrola.step(akcije))
     if copy:
         np.testing.assert_array_equal(prvo, -1)
+        opazanje = izlaz[0]
+        kopija = opazanje.copy()
+        env.step(env.sample_legal_actions())
+        np.testing.assert_array_equal(opazanje, kopija)
     else:
         assert not np.array_equal(prvo, pocetno)
         np.testing.assert_array_equal(prvo, izlaz[0])
