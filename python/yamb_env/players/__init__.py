@@ -12,12 +12,11 @@ from typing import Any
 
 from yamb_env.errors import PlayerSpecError
 from yamb_env.players.base import BatchPlayer, Player
-from yamb_env.players.builtin import RandomPlayer
+from yamb_env.players.builtin import GreedyPlayer, RandomPlayer
 
 OBS_MODES = ("dict", "flat")
 
-# ime -> tvornica; BOT-02/03/04 dodaju svoje unose
-_UGRADENI: dict[str, Callable[..., Any]] = {"random": RandomPlayer}
+_UGRADENI: dict[str, Callable[..., Any]] = {"random": RandomPlayer, "greedy": GreedyPlayer}
 
 
 def _greska(spec: str, razlog: str) -> PlayerSpecError:

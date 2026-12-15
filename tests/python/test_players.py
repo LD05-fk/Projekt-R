@@ -1,4 +1,4 @@
-"""Testovi sučelja igrača, `load_player` i bota `random`.
+"""Testovi sučelja igrača, `load_player` i ugrađenih botova.
 
 Unit testovi (BOT-01-BE, korak 6) pišu vanjske igrače u privremene `.py` datoteke
 (`tmp_path`); grana `paket.modul:Klasa` dobiva svoj paket preko `monkeypatch.syspath_prepend`.
@@ -203,7 +203,7 @@ def provjeri_gresku(spec: str, razlog: str, **kwargs: Any) -> errors.PlayerSpecE
     return info.value
 
 
-@pytest.mark.parametrize("spec", ["nepostoji", "Random", "random ", "greedy"])
+@pytest.mark.parametrize("spec", ["nepostoji", "Random", "random "])
 def test_greska_nepoznato_ime(spec: str) -> None:
     provjeri_gresku(spec, "nepoznat ugrađeni igrač")
 
@@ -372,6 +372,36 @@ def test_random_nikad_izvan_maske(seed: int, maska: list[bool], istina: int) -> 
         a = igrac.act({}, niz)
         assert type(a) is int
         assert niz[a]
+
+
+def test_random_act_batch_bira_dopustene_akcije() -> None:
+    maske = np.zeros((3, 102), dtype=np.bool_)
+    maske[0, [1, 32, 63]] = True
+    maske[1, 97] = True
+    maske[2, [13, 69]] = True
+    igrac = load_player("random", seed=5)
+    assert isinstance(igrac, BatchPlayer)
+    for _ in range(10):
+        akcije = igrac.act_batch({}, maske)
+        assert akcije.shape == (3,)
+        assert akcije.dtype == np.int64
+        assert maske[np.arange(3), akcije].all()
+
+
+def test_greedy_act_i_act_batch_biraju_isti_dopusten_potez() -> None:
+    obs, info = YambEnv().reset(seed=42)
+    maska = info["action_mask"]
+    igrac = load_player("greedy")
+    assert isinstance(igrac, BatchPlayer)
+    assert igrac.name == "greedy"
+    assert igrac.generation is None
+
+    akcija = igrac.act(obs, maska)
+    akcije = igrac.act_batch({k: np.asarray(v)[None] for k, v in obs.items()}, maska[None])
+    assert type(akcija) is int
+    assert maska[akcija]
+    assert akcije.dtype == np.int64
+    np.testing.assert_array_equal(akcije, [akcija])
 
 
 # --- BOT-01-TEST: učitavanje testnih igrača ---
