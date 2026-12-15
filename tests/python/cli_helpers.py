@@ -46,12 +46,12 @@ def action_to_command(action: int, obs: dict[str, Any]) -> str:
     return f"n {KOD_RETKA[d.row]}"
 
 
-def odigraj_bota(spec: str, seed: int) -> tuple[list[int], int]:
+def odigraj_bota(spec: str, seed_partije: int, **kwargs: Any) -> tuple[list[int], int]:
     """Odigraj cijelu partiju igrača `spec` kroz YambEnv: vrati akcije i konačni rezultat."""
-    igrac = load_player(spec, seed=0)
+    igrac = load_player(spec, **kwargs)
     igrac.reset()
     env = YambEnv()
-    obs, info = env.reset(seed=seed)
+    obs, info = env.reset(seed=seed_partije)
     akcije = []
     gotovo = False
     while not gotovo:
