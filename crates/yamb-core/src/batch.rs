@@ -1,6 +1,6 @@
 //! Vektorizirano izvođenje n partija odjednom, paralelno na `rayon` dretvama.
 
-use crate::bots::random_action;
+use crate::bots::{greedy_action, random_action};
 use crate::rng::{game_seed, new_rng, splitmix64};
 use crate::{
     Action, Config, Error, FLAT_OBS_DIM, GameState, N_ACTIONS, N_CELLS, N_DICE, N_ROWS, ObsDictMut,
@@ -411,6 +411,16 @@ impl Batch {
                 *akcija = random_action(&maska, rng).0;
             })
         })
+    }
+
+    /// Pohlepna akcija za svaku partiju u `out` (n), paralelno.
+    pub fn greedy_into(&self, out: &mut [u8]) {
+        assert_eq!(out.len(), self.games.len(), "akcije: krivi broj elemenata");
+        self.pool.install(|| {
+            out.par_iter_mut()
+                .zip(self.games.par_iter())
+                .for_each(|(akcija, game)| *akcija = greedy_action(game).0);
+        });
     }
 }
 

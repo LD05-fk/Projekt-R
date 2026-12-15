@@ -511,6 +511,36 @@ fn column_totals<'py>(
         .into_pyarray(py))
 }
 
+/// Pohlepni potez za jednu partiju (broj akcije 32–101).
+#[pyfunction]
+fn greedy_action(py: Python<'_>, game: &Game) -> PyResult<u8> {
+    if game.stanje.is_over() {
+        return Err(u_python(py, yamb_core::Error::GameOver));
+    }
+    Ok(yamb_core::bots::greedy_action(&game.stanje).0)
+}
+
+/// Pohlepni potez za svaku partiju batcha u `out` (uint8[n]), bez GIL-a.
+#[pyfunction]
+fn batch_greedy_into(py: Python<'_>, batch: &Batch, out: &Bound<'_, PyAny>) -> PyResult<()> {
+    let n = batch.jezgra.num_envs();
+    let neispravno = || {
+        python_greska(
+            py,
+            "InvalidActionError",
+            format!("out mora biti pisivo, kontinuirano NumPy polje uint8 oblika ({n},)"),
+        )
+    };
+    let mut out: PyReadwriteArray1<u8> = out.extract().map_err(|_| neispravno())?;
+    if out.as_array().len() != n {
+        return Err(neispravno());
+    }
+    let slice = out.as_slice_mut().map_err(|_| neispravno())?;
+    let jezgra = &batch.jezgra;
+    py.detach(|| jezgra.greedy_into(slice));
+    Ok(())
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
@@ -519,5 +549,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Batch>()?;
     m.add_function(wrap_pyfunction!(score, m)?)?;
     m.add_function(wrap_pyfunction!(column_totals, m)?)?;
+    m.add_function(wrap_pyfunction!(greedy_action, m)?)?;
+    m.add_function(wrap_pyfunction!(batch_greedy_into, m)?)?;
     Ok(())
 }
