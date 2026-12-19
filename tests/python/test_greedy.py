@@ -47,6 +47,7 @@ def _igrac(spec: str, **kwargs: Any) -> BatchPlayer:
     return igrac
 
 
+@pytest.mark.sporo
 def test_greedy_rust_i_python_na_100000_stanja() -> None:
     greedy = load_player("greedy")
     random = load_player("random", seed=0)
@@ -132,6 +133,7 @@ def _nagrade(
     return nagrade
 
 
+@pytest.mark.sporo
 def test_greedy_svi_potezi_prema_neovisnoj_referenci() -> None:
     greedy = _igrac("greedy")
     with closing(YambVecEnv(N_PARTIJA, num_threads=2)) as env:
