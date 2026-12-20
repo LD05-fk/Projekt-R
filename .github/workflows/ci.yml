@@ -18,6 +18,8 @@ jobs:
           python-version-file: .python-version
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # criterion benchmarki se samo prevode, da se ne pokvare; mjerenje je lokalno (ENV-05)
+      - run: cargo bench -p yamb-core --bench step --no-run
       # testove yamb-core pokreće llvm-cov ispod, pa se ovdje ne vrte drugi put
       - run: cargo test --workspace --exclude yamb-core
       # svi testovi yamb-core (bez doc-testova); pokrivenost linija mora biti >= 95 %
