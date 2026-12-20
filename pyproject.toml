@@ -41,7 +41,10 @@ testpaths = ["tests/python"]
 # neovisna referenca pravila (ENV-01-TEST) uvozi se kao `import yamb_ref`
 pythonpath = ["tests/reference"]
 asyncio_mode = "auto"
-markers = ["sporo: traje dulje od minute; CI ga vrti samo na main, ne na svakom PR-u"]
+markers = [
+    "sporo: traje dulje od minute; CI ga vrti samo na main, ne na svakom PR-u",
+    "perf: test brzine okružja (ENV-05)",
+]
 
 [tool.ruff]
 line-length = 100
