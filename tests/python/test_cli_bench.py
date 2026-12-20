@@ -1,4 +1,4 @@
-"""Testovi naredbe `yamb bench` (ENV-05): tablica, JSON i izlazni kodovi, na malom broju koraka."""
+"""Testovi naredbe `yamb bench` (ENV-05-BE, ENV-05-TEST): tablica, JSON i izlazni kodovi."""
 
 import json
 
@@ -8,7 +8,7 @@ from yamb_env.cli import app
 
 RUNNER = CliRunner(env={"NO_COLOR": "1", "COLUMNS": "120"})
 
-MALO = ["bench", "--num-envs", "8", "--steps", "80"]
+MALO = ["bench", "--num-envs", "64", "--steps", "6400"]
 
 KLJUCEVI = {
     "steps_per_sec",
@@ -36,9 +36,9 @@ def test_json_ima_tocno_kljuceve_iz_specifikacije() -> None:
 
     podaci = json.loads(rez.stdout)
     assert set(podaci) == KLJUCEVI
-    # 80 koraka s 8 partija = 10 poziva step
-    assert podaci["steps"] == 80
-    assert podaci["num_envs"] == 8
+    # 6400 koraka sa 64 partije = 100 poziva step
+    assert podaci["steps"] == 6400
+    assert podaci["num_envs"] == 64
     assert podaci["threads"] == 2
     assert podaci["obs_mode"] == "flat"
     assert podaci["steps_per_sec"] > 0
@@ -53,6 +53,8 @@ def test_koraci_se_zaokruzuju_navise_na_cijeli_poziv() -> None:
 def test_neispravan_num_envs_izlazi_s_kodom_1() -> None:
     rez = RUNNER.invoke(app, ["bench", "--num-envs", "0", "--steps", "10"])
     assert rez.exit_code == 1
+    assert "num_envs mora biti ≥ 1" in rez.stderr
+    assert "Traceback" not in rez.output
 
 
 def test_nepoznat_obs_mode_odbija_typer() -> None:
