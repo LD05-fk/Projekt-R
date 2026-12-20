@@ -33,4 +33,8 @@ def pokreni(funkcija: Callable[..., Any], *argumenti: Any) -> Any:
         raise typer.Exit(1) from e
 
 
-from yamb_env.cli import play, watch  # noqa: E402, F401
+from yamb_env.cli import (  # noqa: E402, F401
+    bench,  # noqa: E402, F401
+    play,
+    watch,
+)

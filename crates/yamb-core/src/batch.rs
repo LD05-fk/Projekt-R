@@ -40,6 +40,11 @@ pub struct BatchOut<'a> {
     pub final_seed: &'a mut [u64],
 }
 
+/// Najmanji broj partija koje rayon daje jednoj dretvi odjednom. Posao po partiji je
+/// malen, pa premali komadi znače da raspodjela posla traje dulje od samog posla.
+/// Izmjereno za n = 4096 (ENV-05-BE korak 7).
+const MIN_KOMAD: usize = 64;
+
 /// Opažanja partija iz `games` u `out` (komad i = partija i), paralelno.
 /// Uz `samo = Some(maska)` piše samo mjesta s `maska[i] == true`, a ostala puni nulama.
 /// Poziva se unutar `self.pool.install(...)`.
@@ -55,6 +60,7 @@ fn write_obs_all(games: &[GameState], out: &mut ObsOut<'_>, samo: Option<&[bool]
         ObsOut::Flat(buf) => {
             buf.par_chunks_mut(FLAT_OBS_DIM)
                 .enumerate()
+                .with_min_len(MIN_KOMAD)
                 .for_each(|(i, komad)| {
                     if odabrano(i) {
                         games[i].write_obs_flat(komad);
@@ -77,6 +83,7 @@ fn write_obs_all(games: &[GameState], out: &mut ObsOut<'_>, samo: Option<&[bool]
                 .zip(announced.par_iter_mut())
                 .zip(turn.par_iter_mut())
                 .enumerate()
+                .with_min_len(MIN_KOMAD)
                 .for_each(|(i, ((((board, dice), roll), announced), turn))| {
                     if odabrano(i) {
                         let board: &mut [i16; N_CELLS] = board.try_into().unwrap();
@@ -330,7 +337,7 @@ impl Batch {
                 out.final_announce_success.par_iter_mut(),
                 out.final_seed.par_iter_mut(),
             );
-            prolaz_a.into_par_iter().for_each(
+            prolaz_a.into_par_iter().with_min_len(MIN_KOMAD).for_each(
                 |(game, &a, reward, terminated, total, board, bonus, zeros, announce, seed)| {
                     let ishod = game.step(Action(a)).expect("akcija je provjerena");
                     *reward = ishod.reward as f32;
@@ -367,6 +374,7 @@ impl Batch {
             prolaz_b
                 .into_par_iter()
                 .enumerate()
+                .with_min_len(MIN_KOMAD)
                 .for_each(|(i, (game, k_i, &gotovo))| {
                     if gotovo {
                         *k_i += 1;
@@ -392,6 +400,7 @@ impl Batch {
         self.pool.install(|| {
             out.par_chunks_mut(N_ACTIONS)
                 .enumerate()
+                .with_min_len(MIN_KOMAD)
                 .for_each(|(i, komad)| {
                     komad.copy_from_slice(&self.games[i].legal_mask());
                 });
@@ -406,10 +415,13 @@ impl Batch {
 
         self.pool.install(|| {
             let mjesta = (games.par_iter(), rngs.par_iter_mut(), out.par_iter_mut());
-            mjesta.into_par_iter().for_each(|(game, rng, akcija)| {
-                let maska = game.legal_mask();
-                *akcija = random_action(&maska, rng).0;
-            })
+            mjesta
+                .into_par_iter()
+                .with_min_len(MIN_KOMAD)
+                .for_each(|(game, rng, akcija)| {
+                    let maska = game.legal_mask();
+                    *akcija = random_action(&maska, rng).0;
+                })
         })
     }
 
