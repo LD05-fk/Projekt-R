@@ -69,7 +69,12 @@ class ResultStore:
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.execute("PRAGMA busy_timeout=5000")
 
-            self._migrate()
+            try:
+                self._migrate()
+            except BaseException:
+                # Npr. baza novija od koda: ne ostavljaj otvorenu vezu.
+                self._db.close()
+                raise
         except sqlite3.Error as e:
             raise StoreError(f"ne mogu otvoriti bazu {path}: {e}") from e
 
@@ -275,9 +280,14 @@ class ResultStore:
             )
 
             self._db.execute("COMMIT")
-        except Exception as e:
-            self._db.execute("ROLLBACK")
-            raise StoreError(f"upis partija nije uspio: {e}") from e
+        except BaseException as e:
+            # BaseException hvata i KeyboardInterrupt (Ctrl+C), inače transakcija ostane otvorena.
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
+            # Ctrl+C i izlaz programa propuštamo kakvi jesu; samo prave greške postaju StoreError.
+            if isinstance(e, Exception):
+                raise StoreError(f"upis partija nije uspio: {e}") from e
+            raise
 
     def players(self) -> pl.DataFrame:
         """Svi stupci tablice `players`."""
@@ -311,6 +321,7 @@ class ResultStore:
             "games_done": pl.Int64,
             "sort_dice": pl.Boolean,
             "num_players": pl.Int64,
+            "rules_version": pl.String,
             "started_at": pl.String,
             "finished_at": pl.String,
         }
@@ -332,7 +343,8 @@ class ResultStore:
         upit = f"""
             SELECT r.id, r.player_id, p.name, p.generation, p.kind,
                    r.kind, r.label, r.status, r.base_seed, r.games_requested,
-                   COUNT(g.id), r.sort_dice, r.num_players, r.started_at, r.finished_at
+                   COUNT(g.id), r.sort_dice, r.num_players, r.rules_version,
+                   r.started_at, r.finished_at
             FROM runs r
             JOIN players p ON p.id = r.player_id
             LEFT JOIN games g ON g.run_id = r.id

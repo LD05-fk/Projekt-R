@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from yamb_env import _core
 from yamb_env.errors import StoreError
 from yamb_env.store import GameRecord, ResultStore
 from yamb_env.store.store import i64_u_u64, u64_u_i64
@@ -86,3 +87,31 @@ def test_500_partija_je_jedna_transakcija(store: ResultStore) -> None:
     assert naredbe.count("BEGIN") == 1
     assert naredbe.count("COMMIT") == 1
     assert store.game_cells(run).height == 500 * 56
+
+
+class PrekidPriPretvorbi:
+    """Broj čiji `int()` glumi Ctrl+C usred `add_games`."""
+
+    def __int__(self) -> int:
+        raise KeyboardInterrupt
+
+
+def test_ctrl_c_u_add_games_ponisti_transakciju(store: ResultStore) -> None:
+    run = novi_run(store)
+    zapis = GameRecord(game_index=0, seed=1, total=PrekidPriPretvorbi())  # type: ignore[arg-type]
+
+    # Ctrl+C mora izaći kao KeyboardInterrupt, a ne kao StoreError.
+    with pytest.raises(KeyboardInterrupt):
+        store.add_games(run, [zapis])
+
+    # Bez ROLLBACK-a bi finish_run ostao u nezatvorenoj transakciji i izgubio se.
+    assert not store._db.in_transaction
+    store.finish_run(run, "failed")
+    assert store.runs()["status"].to_list() == ["failed"]
+
+
+def test_runs_vraca_rules_version(store: ResultStore) -> None:
+    novi_run(store)
+
+    # stats.compare (EVAL-04) po njemu odlučuje smiju li se runovi upariti.
+    assert store.runs()["rules_version"].to_list() == [_core.RULES_VERSION]
