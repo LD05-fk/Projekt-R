@@ -5,6 +5,7 @@ generacije, rollback cijele serije i brojače izračunate iz ploče, te da je se
 partija točno jedna transakcija. Integracijski testovi su u EVAL-01-TEST.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -17,8 +18,9 @@ from yamb_env.store.store import i64_u_u64, u64_u_i64
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> ResultStore:
-    return ResultStore(tmp_path / "yamb.db")
+def store(tmp_path: Path) -> Iterator[ResultStore]:
+    with ResultStore(tmp_path / "yamb.db") as s:
+        yield s
 
 
 def novi_run(store: ResultStore) -> int:
