@@ -5,6 +5,7 @@ import importlib
 import importlib.util
 import os
 import sys
+import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -25,12 +26,17 @@ def _greska(spec: str, razlog: str) -> PlayerSpecError:
 
 
 def load_player(spec: str, *, generation: int | None = None, **kwargs: Any) -> Player:
-    """Igrač iz specifikacije: ugrađeno ime, `datoteka.py:Klasa` ili `paket.modul:Klasa`."""
+    """Igrač iz speca: ugrađeno ime, `noisy:…`, `datoteka.py:Klasa` ili `paket.modul:Klasa`."""
     if not spec:
         raise _greska(spec, "prazna specifikacija")
 
     if spec in _UGRADENI:
         igrac = _napravi(spec, _UGRADENI[spec], kwargs)
+    elif spec.startswith("noisy:"):
+        # Prije grane s ":", inače bi se "noisy" tražio kao Python modul.
+        if kwargs:
+            raise _greska(spec, "noisy ne prima dodatne argumente; postavke idu iza '?'")
+        igrac = _noisy(spec)
     elif ":" not in spec:
         raise _greska(spec, "nepoznat ugrađeni igrač")
     else:
@@ -54,6 +60,53 @@ def obs_mode_of(player: Player) -> str:
     if oblik not in OBS_MODES:
         raise PlayerSpecError(f"igrač {player.name}: nepoznat obs_mode {oblik!r} (dict, flat)")
     return oblik
+
+
+def _noisy(spec: str) -> Any:
+    """`NoisyPlayer` iz speca `noisy:<osnova>?skill=<0..1>[&seed=<int>]`."""
+    # Npr. "noisy:greedy?skill=0.7&seed=3" -> osnova "greedy", upit "skill=0.7&seed=3".
+    osnova, _, upit = spec.removeprefix("noisy:").partition("?")
+    if osnova not in ("greedy", "heuristic"):
+        raise _greska(spec, "osnova mora biti greedy ili heuristic")
+    if osnova not in _UGRADENI:
+        raise _greska(spec, f"igrač {osnova} još ne postoji")
+    if upit == "":
+        raise _greska(spec, "nedostaje skill, npr. noisy:greedy?skill=0.7")
+
+    try:
+        parametri = urllib.parse.parse_qs(upit, keep_blank_values=True, strict_parsing=True)
+    except ValueError as e:
+        raise _greska(spec, "postavke moraju biti oblika skill=0.7&seed=3") from e
+
+    # Svaka vrijednost je lista, jer se isti parametar u tekstu može ponoviti.
+    for ime, vrijednosti in parametri.items():
+        if ime not in ("skill", "seed"):
+            raise _greska(spec, f"nepoznat parametar {ime!r} (dopušteno skill i seed)")
+        if len(vrijednosti) > 1:
+            raise _greska(spec, f"parametar {ime} zadan je više puta")
+    if "skill" not in parametri:
+        raise _greska(spec, "nedostaje skill, npr. noisy:greedy?skill=0.7")
+
+    try:
+        skill = float(parametri["skill"][0])
+    except ValueError as e:
+        raise _greska(spec, "skill mora biti broj od 0 do 1") from e
+    if not 0 <= skill <= 1:
+        raise _greska(spec, "skill mora biti broj od 0 do 1")
+
+    seed = 0
+    if "seed" in parametri:
+        try:
+            seed = int(parametri["seed"][0])
+        except ValueError as e:
+            raise _greska(spec, "seed mora biti cijeli broj od 0 naviše") from e
+        if seed < 0:
+            raise _greska(spec, "seed mora biti cijeli broj od 0 naviše")
+
+    # Uvoz tek ovdje: noisy.py uvozi iz ovog paketa, pa bi se na vrhu uvozili u krug.
+    from yamb_env.players.noisy import NoisyPlayer
+
+    return NoisyPlayer(load_player(osnova), skill, seed)
 
 
 def _napravi(spec: str, tvornica: Callable[..., Any], kwargs: dict[str, Any]) -> Any:
