@@ -37,5 +37,6 @@ from yamb_env.cli import (  # noqa: E402, F401
     bench,  # noqa: E402, F401
     eval,
     play,
+    replay,
     watch,
 )

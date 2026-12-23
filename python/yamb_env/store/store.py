@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 
 from yamb_env import _core, scoring
 from yamb_env.errors import StoreError
+from yamb_env.replay import Replay
 
 ZADANA_PUTANJA = "results/yamb.db"
 
@@ -449,6 +450,22 @@ class ResultStore:
             "roll": pl.Int64,
         }
         return pl.DataFrame(retci, schema=shema, orient="row")
+
+    def replay(self, game_id: int) -> Replay:
+        """Snimka partije `game_id`."""
+        partija = self._sql("SELECT seed FROM games WHERE id = ?", (game_id,)).fetchone()
+        if partija is None:
+            raise StoreError(f"Partija {game_id} ne postoji")
+
+        snimka = self._sql(
+            "SELECT sort_dice, actions FROM game_replays WHERE game_id = ?", (game_id,)
+        ).fetchone()
+        if snimka is None:
+            # Partija postoji, ali je spremljena bez snimke (npr. yamb eval --no-replays).
+            raise StoreError(f"Partija {game_id} nema snimku")
+
+        sort_dice, actions = snimka
+        return Replay(seed=i64_u_u64(partija[0]), sort_dice=bool(sort_dice), actions=actions)
 
     def live_games_since(self, run_id: int, after_game_index: int) -> pl.DataFrame:
         """Partije s `game_index > after_game_index`, po redu (za uživo praćenje)."""
