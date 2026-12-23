@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use yamb_core::{
     Action, BatchOut, Config, FLAT_OBS_DIM, GameState, N_ACTIONS, N_CELLS, N_COLS, N_DICE, N_ROWS,
-    ObsDictMut, ObsOut, RewardMode, Row, scoring,
+    ObsDictMut, ObsOut, Replay, RewardMode, Row, scoring,
 };
 
 /// Napravi instancu klase `ime_klase` iz `yamb_env.errors` kao `PyErr`.
@@ -541,6 +541,71 @@ fn batch_greedy_into(py: Python<'_>, batch: &Batch, out: &Bound<'_, PyAny>) -> P
     Ok(())
 }
 
+/// Indeks prve akcije snimke koja ne prolazi; `None` ako prolaze sve.
+fn indeks_greske(snimka: &Replay) -> Option<usize> {
+    let config = Config {
+        sort_dice: snimka.sort_dice,
+        reward_mode: RewardMode::Dense,
+    };
+    let mut stanje = GameState::new(snimka.seed, config);
+    for (i, &akcija) in snimka.actions.iter().enumerate() {
+        if stanje.step(Action(akcija)).is_err() {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Reprodukcija snimke: popis okvira (početni + jedan po akciji) kao rječnici.
+#[pyfunction]
+fn replay_frames<'py>(
+    py: Python<'py>,
+    seed: u64,
+    actions: &[u8],
+    sort_dice: bool,
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    let snimka = Replay {
+        seed,
+        sort_dice,
+        actions: actions.to_vec(),
+    };
+
+    let okviri = match yamb_core::replay_frames(&snimka) {
+        Ok(okviri) => okviri,
+        // Bajt izvan 0-101 nije akcija ni u jednom stanju igre.
+        Err(e @ yamb_core::Error::InvalidAction(_)) => return Err(u_python(py, e)),
+        Err(e) => {
+            // Jezgra ne javlja koja je akcija pukla, pa snimku odigramo još jednom i brojimo.
+            let indeks = indeks_greske(&snimka).expect("ista snimka mora opet puknuti");
+            let poruka = format!("{e} na indeksu {indeks}");
+            return Err(python_greska(py, "ReplayError", poruka));
+        }
+    };
+
+    let mut rjecnici = Vec::with_capacity(okviri.len());
+    for okvir in okviri {
+        let polja: Vec<i16> = okvir.board.iter().flatten().copied().collect();
+        let board =
+            Array2::from_shape_vec((N_COLS, N_ROWS), polja).expect("ploča ima točno 4 * 14 polja");
+        let announced: i8 = match okvir.announced {
+            Some(redak) => redak as i8,
+            None => -1,
+        };
+
+        let d = PyDict::new(py);
+        d.set_item("step", okvir.step)?;
+        d.set_item("action", okvir.action)?; // Rust None postaje Python None
+        d.set_item("board", board.into_pyarray(py))?;
+        d.set_item("dice", PyArray1::from_slice(py, &okvir.dice))?;
+        d.set_item("roll", okvir.roll)?;
+        d.set_item("announced", announced)?;
+        d.set_item("reward", okvir.reward)?;
+        d.set_item("total", okvir.total)?;
+        rjecnici.push(d);
+    }
+    Ok(rjecnici)
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
@@ -551,5 +616,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(column_totals, m)?)?;
     m.add_function(wrap_pyfunction!(greedy_action, m)?)?;
     m.add_function(wrap_pyfunction!(batch_greedy_into, m)?)?;
+    m.add_function(wrap_pyfunction!(replay_frames, m)?)?;
     Ok(())
 }
