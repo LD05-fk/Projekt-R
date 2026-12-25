@@ -1,5 +1,6 @@
 """Ulazna točka dashboarda: postavke stranice, bočna traka s odabirom i navigacija."""
 
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +12,20 @@ from yamb_env.errors import StoreError
 
 LOGO = Path(__file__).parent / "static" / "logo.svg"
 KOCKICA = Path(__file__).parent / "static" / "kockica.svg"
-PRAZNO = "Baza je prazna. Pokreni `yamb eval random` pa osvježi stranicu."
 # Odabir iz bočne trake djeluje samo na ovim stranicama (skica DASH-01-DES).
 STRANICE_S_ODABIROM = ("Pregled", "Distribucija")
 KLJUCEVI_ODABIRA = ("sel_players", "sel_generations", "show_unfinished", "sel_run_ids")
+
+
+def prazna_baza(razlog: str) -> None:
+    """Poruka kad nema što prikazati: koja je baza otvorena i kako je napuniti."""
+    putanja = data.db_path()
+    # Bez `--db` bi `yamb eval` pisao u zadanu bazu, a ne u ovu.
+    naredba = f"yamb eval random --db {shlex.quote(str(putanja))}"
+    components.empty_state(
+        f"Baza `{putanja}` {razlog}. Napuni je ovom naredbom pa osvježi stranicu:"
+        f"\n\n```bash\n{naredba}\n```"
+    )
 
 
 def sacuvaj_odabir() -> None:
@@ -76,7 +87,7 @@ def main() -> None:
 
     # Provjera ide prije ResultStorea, koji bi sam stvorio praznu bazu.
     if not data.db_exists():
-        components.empty_state(PRAZNO)
+        prazna_baza("ne postoji")
         st.stop()
     try:
         runovi = data.load_runs(data.db_key())
@@ -84,7 +95,7 @@ def main() -> None:
         components.show_store_error(e)
         return
     if runovi.is_empty():
-        components.empty_state(PRAZNO)
+        prazna_baza("je prazna")
         st.stop()
 
     sacuvaj_odabir()
