@@ -1,0 +1,52 @@
+# Izgled iz skice DASH-01-DES (dokumentacija/07-dashboard-i-terminal.md §Tema).
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
+
+[server]
+address = "localhost"
+enableStaticServing = true
+
+[theme]
+font = "'Hanken Grotesk', sans-serif"
+baseRadius = "8px"
+headingFontSizes = ["2rem", "1.4rem", "1.15rem"]
+headingFontWeights = 650
+metricValueFontSize = "1.9rem"
+metricValueFontWeight = 600
+
+[[theme.fontFaces]]
+family = "Hanken Grotesk"
+url = "app/static/HankenGrotesk-latin.woff2"
+weight = "400 700"
+unicodeRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+[[theme.fontFaces]]
+family = "Hanken Grotesk"
+url = "app/static/HankenGrotesk-latin-ext.woff2"
+weight = "400 700"
+unicodeRange = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF"
+
+[theme.light]
+primaryColor = "#1b64be"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f8f8f8"
+textColor = "#191919"
+borderColor = "#e7e7e7"
+chartCategoricalColors = ["#257de0", "#dd5a14", "#009a7c", "#b98200", "#d9558c", "#008a17", "#6a4ce2", "#ec4647"]
+
+[theme.light.sidebar]
+borderColor = "#cfcfcf"
+
+[theme.dark]
+primaryColor = "#2b7bd6"
+backgroundColor = "#191919"
+secondaryBackgroundColor = "#121212"
+textColor = "#efefef"
+borderColor = "#303030"
+chartCategoricalColors = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+
+[theme.dark.sidebar]
+borderColor = "#454545"
