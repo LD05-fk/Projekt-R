@@ -60,3 +60,10 @@ def load_run_summary(key: tuple[float, float], run_ids: tuple[int, ...]) -> pl.D
         runovi = baza.runs().filter(pl.col("games_done") > 0)
         s_partijama = set(runovi["run_id"])
         return stats.summary(baza, [r for r in run_ids if r in s_partijama])
+
+
+@st.cache_data(show_spinner=UCITAVANJE)
+def load_totals(key: tuple[float, float], run_ids: tuple[int, ...]) -> pl.DataFrame:
+    """Partije odabranih runova, jedan redak po partiji (`ResultStore.game_totals`)."""
+    with ResultStore(db_path()) as baza:
+        return baza.game_totals(run_ids)
