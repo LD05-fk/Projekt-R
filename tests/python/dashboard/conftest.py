@@ -1,5 +1,6 @@
 """Zajednička testna baza i pokretanje dashboarda u testovima (DASH-01-TEST, za DASH-02..08)."""
 
+import shutil
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -35,6 +36,14 @@ def dashboard_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
         rezultat = CliRunner().invoke(app, ["eval", *argumenti, "--db", str(baza)])
         assert rezultat.exit_code == 0, rezultat.output
     return baza
+
+
+@pytest.fixture
+def kopija_baze(dashboard_db: Path, tmp_path: Path) -> Path:
+    """Kopija testne baze za testove koji je mijenjaju."""
+    kopija = tmp_path / "kopija.db"
+    shutil.copy(dashboard_db, kopija)
+    return kopija
 
 
 @pytest.fixture

@@ -1,7 +1,6 @@
 """E2E testovi okvira dashboarda i stranice „Pregled” nad pravom bazom (DASH-01-TEST)."""
 
 import os
-import shutil
 import signal
 import socket
 import sqlite3
@@ -22,14 +21,6 @@ from yamb_env.errors import StoreError
 from yamb_env.store import ResultStore
 
 RunApp = Callable[..., AppTest]
-
-
-@pytest.fixture
-def kopija_baze(dashboard_db: Path, tmp_path: Path) -> Path:
-    """Kopija testne baze za testove koji je mijenjaju."""
-    kopija = tmp_path / "kopija.db"
-    shutil.copy(dashboard_db, kopija)
-    return kopija
 
 
 def test_pregled_prikazuje_sve_evaluacije(dashboard_db: Path, run_app: RunApp) -> None:
