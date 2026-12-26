@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
+import polars as pl
 import streamlit as st
 from numpy.typing import NDArray
 
@@ -56,6 +57,8 @@ BOJE_TAMNE = [
 NAJVISE_ISPUNJENIH = 3
 # Obrisi se razlikuju i crtom, ne samo bojom; susjedni runovi nikad nemaju istu.
 CRTE = ["solid", "8px 4px", "2px 4px", "12px 4px 2px 4px"]
+# Referentne linije: siva koja je čitljiva u svijetloj i tamnoj temi.
+SIVA = "#808080"
 
 
 def player_label(run: Mapping[str, Any]) -> str:
@@ -228,5 +231,112 @@ def _dodaj_krivulju(
             hovertemplate=(
                 f"{oznaka}<br>μ = {fmt(krivulja.mu)}, σ = {fmt(krivulja.sigma)}<extra></extra>"
             ),
+        )
+    )
+
+
+def progress_figure(df: pl.DataFrame, baselines: pl.DataFrame | None, boja: str) -> go.Figure:
+    """Krivulja napretka: pojasevi p10–p90 i 95 % CI, prosjek i referentni botovi.
+
+    `df` ima redak po generaciji (`stats.progress`). Uz samo jednu generaciju nema pojaseva,
+    nego točka prosjeka dobije okomitu crtu intervala.
+    """
+    graf = go.Figure()
+    jedna_generacija = df.height == 1
+
+    # Pojasevi idu prije prosjeka, da linija ostane povrh njih.
+    if not jedna_generacija:
+        _dodaj_pojas(graf, df, "p10", "p90", "p10–p90, 80 % partija", _prozirno(boja, 0.15))
+        _dodaj_pojas(graf, df, "ci95_low", "ci95_high", "95 % CI", _prozirno(boja, 0.35))
+    _dodaj_prosjek(graf, df, boja, s_intervalom=jedna_generacija)
+
+    najvise = max(df["p90"].to_list())
+    if baselines is not None:
+        for bot in baselines.iter_rows(named=True):
+            najvise = max(najvise, bot["mean"])
+            graf.add_hline(
+                y=bot["mean"],
+                line_dash="dash",
+                line_color=SIVA,
+                line_width=1.5,
+                annotation_text=f"{bot['player_name']} {fmt(bot['mean'])}",
+                annotation_position="right",
+            )
+
+    graf.update_layout(
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0},
+        # Obrnuto od crtanja: prosjek, CI, p10–p90.
+        legend_traceorder="reversed",
+        xaxis_title="Generacija",
+        xaxis_dtick=1,
+        yaxis_title="Konačni rezultat",
+        # Os seže i do najboljeg bota, inače njegova linija može ostati izvan grafa.
+        yaxis_range=[0, najvise * 1.08],
+        # Desno mora stati natpis bota.
+        margin_r=24 if baselines is None else 120,
+    )
+    return graf
+
+
+def _prozirno(boja: str, prozirnost: float) -> str:
+    """`"#257de0"` kao `"rgba(37, 125, 224, 0.15)"`; Plotly ispunu ne može zasebno zatamniti."""
+    crvena = int(boja[1:3], 16)
+    zelena = int(boja[3:5], 16)
+    plava = int(boja[5:7], 16)
+    return f"rgba({crvena}, {zelena}, {plava}, {prozirnost})"
+
+
+def _dodaj_pojas(
+    graf: go.Figure, df: pl.DataFrame, donja: str, gornja: str, naziv: str, ispuna: str
+) -> None:
+    """Pojas su dvije nevidljive linije: gornja, pa donja s ispunom do prethodne."""
+    generacije = df["generation"].to_list()
+    zajednicko = {"mode": "lines", "line_width": 0, "hoverinfo": "skip", "legendgroup": naziv}
+    graf.add_trace(go.Scatter(x=generacije, y=df[gornja].to_list(), showlegend=False, **zajednicko))
+    graf.add_trace(
+        go.Scatter(
+            x=generacije,
+            y=df[donja].to_list(),
+            fill="tonexty",
+            fillcolor=ispuna,
+            name=naziv,
+            **zajednicko,
+        )
+    )
+
+
+def _dodaj_prosjek(graf: go.Figure, df: pl.DataFrame, boja: str, *, s_intervalom: bool) -> None:
+    """Linija prosjeka s točkama; prva i zadnja generacija imaju ispisanu vrijednost."""
+    oblacici = []
+    for r in df.iter_rows(named=True):
+        oblacici.append(
+            f"Generacija {r['generation']}<br>prosjek {fmt(r['mean'])}"
+            f"<br>95 % CI [{fmt(r['ci95_low'])}; {fmt(r['ci95_high'])}]"
+            f"<br>p10–p90: {fmt(r['p10'])} – {fmt(r['p90'])}<br>n = {fmt(r['n'], 0)}"
+        )
+    prosjeci = df["mean"].to_list()
+    natpisi = [""] * len(prosjeci)
+    natpisi[0] = fmt(prosjeci[0])
+    natpisi[-1] = fmt(prosjeci[-1])
+
+    interval = None
+    if s_intervalom:
+        # CI je simetričan oko prosjeka, pa je dovoljna jedna duljina.
+        pola_sirine = (df["ci95_high"] - df["mean"]).to_list()
+        interval = {"type": "data", "array": pola_sirine, "color": boja}
+
+    graf.add_trace(
+        go.Scatter(
+            x=df["generation"].to_list(),
+            y=prosjeci,
+            mode="lines+markers+text",
+            line={"color": boja, "width": 2.5},
+            marker_size=8,
+            text=natpisi,
+            textposition="top center",
+            error_y=interval,
+            name="prosjek",
+            hovertext=oblacici,
+            hovertemplate="%{hovertext}<extra></extra>",
         )
     )

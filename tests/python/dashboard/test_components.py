@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import pytest
 
 from yamb_env import stats
@@ -79,6 +80,39 @@ def test_distribution_figure_bez_rasprsenosti_nema_krivulju() -> None:
     # Jedna partija nema standardnu devijaciju, pa bi krivulja bila sama NaN.
     graf = components.distribution_figure({1: np.array([455])}, {1: "a"}, {1: "#257de0"}, True)
     assert [trag.type for trag in graf.data] == ["bar"]
+
+
+def test_progress_figure_pojasevi_prosjek_i_botovi() -> None:
+    napredak = pl.DataFrame(
+        {
+            "generation": [1, 2, 4],
+            "mean": [200.0, 250.0, 300.0],
+            "ci95_low": [198.0, 247.0, 296.0],
+            "ci95_high": [202.0, 253.0, 304.0],
+            "p10": [120.0, 160.0, 210.0],
+            "p90": [280.0, 340.0, 390.0],
+            "n": [2000, 2000, 2000],
+        }
+    )
+    botovi = pl.DataFrame({"player_name": ["greedy"], "mean": [600.0], "run_id": [12]})
+
+    graf = components.progress_figure(napredak, None, "#257de0")
+    # Dva pojasa po dvije granice, pa prosjek povrh njih.
+    stupci = ["p90", "p10", "ci95_high", "ci95_low", "mean"]
+    assert [list(trag.y) for trag in graf.data] == [napredak[s].to_list() for s in stupci]
+    assert all(list(trag.x) == [1, 2, 4] for trag in graf.data)
+    assert len(graf.layout.shapes) == 0
+
+    s_botom = components.progress_figure(napredak, botovi, "#257de0")
+    assert len(s_botom.data) == 5
+    assert [crta.y0 for crta in s_botom.layout.shapes] == [600.0]
+    assert s_botom.layout.annotations[0].text == "greedy 600,0"
+    # Bot je bolji od svih generacija, a crta mu ipak mora stati na graf.
+    assert s_botom.layout.yaxis.range[1] > 600
+
+    jedna = components.progress_figure(napredak.head(1), None, "#257de0")
+    assert len(jedna.data) == 1
+    assert list(jedna.data[0].error_y.array) == [2.0]
 
 
 def test_db_key_bez_datoteka(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
