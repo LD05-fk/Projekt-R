@@ -47,12 +47,11 @@ def zakljucak(runovi: pl.DataFrame) -> tuple[str, str]:
 
     najvisi = max(s_prosjekom["mean"].to_list())
     najbolji = s_prosjekom.filter(pl.col("mean") == najvisi)
-    # dict.fromkeys izbaci ponavljanja (isti igrač u dva runa), a zadrži redoslijed.
-    imena = list(dict.fromkeys(components.player_label(r) for r in najbolji.iter_rows(named=True)))
-    if len(imena) == 1:
+    imena = [components.player_label(r) for r in najbolji.iter_rows(named=True)]
+    if len(set(imena)) == 1:
         tko = f"Postigao ga je {imena[0]}."
     else:
-        tko = f"Dijele ga {', '.join(imena[:-1])} i {imena[-1]}."
+        tko = f"Dijele ga {components.nabroji(imena)}."
     naslov = f"Najviši prosjek je {components.fmt(najvisi)} boda po partiji"
     return (
         naslov,

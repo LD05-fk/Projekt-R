@@ -1,11 +1,13 @@
-"""Čiste funkcije dashboarda: oznake, boje, brojevi i ključ cachea (DASH-01-FE)."""
+"""Čiste funkcije dashboarda: oznake, boje, brojevi, graf distribucije i ključ cachea."""
 
 import math
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from yamb_env import stats
 from yamb_env.dashboard import components, data
 
 
@@ -44,6 +46,39 @@ def test_run_colors_osam_runova_ima_razlicite_boje_pa_se_ponavljaju(tamna: bool)
     boje = components.run_colors(range(9), tamna=tamna)
     assert len({boje[i] for i in range(8)}) == 8
     assert boje[8] == boje[0]
+
+
+@pytest.mark.parametrize(
+    ("broj_runova", "krivulja", "tragovi"),
+    [
+        (2, True, ["bar", "bar", "scatter", "scatter"]),
+        (2, False, ["bar", "bar"]),
+        # Više od 3 runa: samo obrisi, i kad je krivulja uključena.
+        (4, True, ["scatter"] * 4),
+    ],
+)
+def test_distribution_figure_tragovi_i_gustoca(
+    broj_runova: int, krivulja: bool, tragovi: list[str]
+) -> None:
+    rng = np.random.default_rng(0)
+    totali = {i: rng.normal(600, 40, 1000).astype(np.int64) for i in range(1, broj_runova + 1)}
+    oznake = {i: f"greedy · run {i}" for i in totali}
+
+    graf = components.distribution_figure(
+        totali, oznake, components.run_colors(list(totali)), krivulja
+    )
+
+    assert [trag.type for trag in graf.data] == tragovi
+    razred = 10 if tragovi[0] == "bar" else 20
+    for trag, (run_id, rezultati) in zip(graf.data, totali.items(), strict=False):
+        assert trag.name == oznake[run_id]
+        np.testing.assert_array_equal(trag.y, stats.score_histogram(rezultati, razred).density)
+
+
+def test_distribution_figure_bez_rasprsenosti_nema_krivulju() -> None:
+    # Jedna partija nema standardnu devijaciju, pa bi krivulja bila sama NaN.
+    graf = components.distribution_figure({1: np.array([455])}, {1: "a"}, {1: "#257de0"}, True)
+    assert [trag.type for trag in graf.data] == ["bar"]
 
 
 def test_db_key_bez_datoteka(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
