@@ -67,3 +67,38 @@ def load_totals(key: tuple[float, float], run_ids: tuple[int, ...]) -> pl.DataFr
     """Partije odabranih runova, jedan redak po partiji (`ResultStore.game_totals`)."""
     with ResultStore(db_path()) as baza:
         return baza.game_totals(run_ids)
+
+
+@st.cache_data(show_spinner=UCITAVANJE)
+def load_progress(key: tuple[float, float], player_name: str) -> pl.DataFrame:
+    """Napredak igrača, jedan redak po generaciji (`stats.progress`)."""
+    with ResultStore(db_path()) as baza:
+        return stats.progress(baza, player_name)
+
+
+@st.cache_data(show_spinner=UCITAVANJE)
+def load_baselines(key: tuple[float, float]) -> pl.DataFrame:
+    """Referentni botovi (igrači bez generacije): `player_name, mean, run_id`."""
+    with ResultStore(db_path()) as baza:
+        # Samo solo evaluacije, kao u stats.progress: partije protiv drugih nisu usporedive.
+        runovi = baza.runs(kind="eval").filter(
+            pl.col("generation").is_null(),
+            pl.col("status") == "finished",
+            pl.col("num_players") == 1,
+        )
+
+        # runs() vraća najnovije prve, pa se za svakog igrača uzima prvi na koji naiđemo.
+        zadnji_run: dict[str, int] = {}
+        for run in runovi.iter_rows(named=True):
+            if run["player_name"] not in zadnji_run:
+                zadnji_run[run["player_name"]] = run["run_id"]
+
+        prosjeci = stats.summary(baza, list(zadnji_run.values()))["mean"]
+        return pl.DataFrame(
+            {
+                "player_name": list(zadnji_run),
+                "mean": prosjeci,
+                "run_id": list(zadnji_run.values()),
+            },
+            schema={"player_name": pl.String, "mean": pl.Float64, "run_id": pl.Int64},
+        )
