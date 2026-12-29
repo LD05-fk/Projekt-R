@@ -115,6 +115,50 @@ def test_progress_figure_pojasevi_prosjek_i_botovi() -> None:
     assert list(jedna.data[0].error_y.array) == [2.0]
 
 
+def test_board_heatmap_raspored_ploce() -> None:
+    # Svako polje ima svoju vrijednost, pa bi se zamjena redaka i stupaca vidjela.
+    bodovi = np.arange(56, dtype=np.float64).reshape(4, 14)
+    graf = components.board_heatmap(bodovi, bodovi / 100, mode="zero", n=10_000)
+
+    mapa = graf.data[0]
+    assert mapa.z.shape == (14, 4)
+    assert mapa.y[0] == "1"
+    assert mapa.y[13] == "yamb"
+    assert list(mapa.x) == ["dolje ↓", "gore ↑", "slobodna", "najava"]
+    assert graf.layout.yaxis.autorange == "reversed"
+
+    # Stupac „gore” (1), redak „tris” (9): 1 · 14 + 9 = 23.
+    assert mapa.z[9, 1] == 0.23
+    assert mapa.text[9][1] == "23\u00a0%"
+    assert mapa.hovertext[9][1] == (
+        "gore ↑ · tris<br>23,0 boda, 23\u00a0% nula<br>(n = 10\u00a0000)"
+    )
+
+
+def test_board_heatmap_sive_celije() -> None:
+    bodovi = np.full((4, 14), 5.0)
+    bodovi[2, 13] = np.nan
+    mapa, sivo = components.board_heatmap(bodovi, bodovi / 100, mode="mean", n=1).data
+
+    # Max, min i polje bez podatka crta samo sivi sloj, a tekst je uvijek u točno jednom.
+    ocekivano = np.zeros((14, 4), dtype=bool)
+    ocekivano[[6, 7]] = True
+    ocekivano[13, 2] = True
+    np.testing.assert_array_equal(np.isnan(mapa.z), ocekivano)
+    np.testing.assert_array_equal(np.isnan(sivo.z), ~ocekivano)
+    np.testing.assert_array_equal(mapa.text == "", ocekivano)
+    np.testing.assert_array_equal(sivo.text == "", ~ocekivano)
+    assert sivo.text[13][2] == "—"
+
+
+@pytest.mark.parametrize(("najveci", "zmax"), [(10.0, 45.0), (60.0, 60.0)])
+def test_board_heatmap_raspon_boja(najveci: float, zmax: float) -> None:
+    bodovi = np.zeros((4, 14))
+    bodovi[0, 13] = najveci
+    graf = components.board_heatmap(bodovi, bodovi / 100, mode="mean", n=1)
+    assert graf.data[0].zmax == zmax
+
+
 def test_db_key_bez_datoteka(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("YAMB_DB", str(tmp_path / "nema.db"))
     assert not data.db_exists()

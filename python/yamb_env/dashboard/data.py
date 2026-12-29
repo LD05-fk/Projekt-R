@@ -102,3 +102,13 @@ def load_baselines(key: tuple[float, float]) -> pl.DataFrame:
             },
             schema={"player_name": pl.String, "mean": pl.Float64, "run_id": pl.Int64},
         )
+
+
+@st.cache_data(show_spinner=UCITAVANJE)
+def load_field_stats(key: tuple[float, float], run_id: int) -> stats.FieldStats:
+    """Statistika po poljima jednog runa (`stats.field_stats`).
+
+    Run bez partija baca `ValueError`.
+    """
+    with ResultStore(db_path()) as baza:
+        return stats.field_stats(baza, run_id)
