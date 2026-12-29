@@ -96,10 +96,30 @@ def test_naslov_i_brojke(dashboard_db: Path, run_app: RunApp) -> None:
     assert nule["Polje"].tolist() == [ROW_LABELS[i] for i in redom]
     assert nule["Udio nula"].tolist() == [postotak(udjeli[i]) for i in redom]
     assert po_stupcu["Stupac"].tolist() == COL_LABELS
-    assert po_stupcu["Bonus"].tolist() == [postotak(x) for x in polja.upper_bonus_rate]
     assert po_stupcu["Srednji dio"].tolist() == [fmt(x) for x in polja.middle_mean]
     assert at.metric[0].label == "Uspješne najave"
     assert at.metric[0].value == postotak(polja.announce_success_rate)
+
+
+def test_bonus_po_stupcu(
+    kopija_baze: Path, run_app: RunApp, make_records: Callable[[int, int], list[GameRecord]]
+) -> None:
+    # Botovi u testnoj bazi nikad nemaju bonus, pa bi se ondje uspoređivale same nule.
+    # Od 4 partije bonus ima redom 4, 2, 0 i 1; polja 1–6 daju 6 · 10 = 60 ili 0 bodova.
+    partije = make_records(4, 0)
+    for i, partija in enumerate(partije):
+        assert partija.cells is not None
+        for stupac, s_bonusom in enumerate([4, 2, 0, 1]):
+            partija.cells[stupac, :6] = 10 if i < s_bonusom else 0
+    novi = dodaj_run(kopija_baze, "finished", partije)
+
+    at = run_app(kopija_baze, STRANICA)
+
+    assert not at.exception
+    assert at.selectbox(key="fields_run_id").value == novi
+    po_stupcu = at.dataframe[1].value
+    assert po_stupcu["Stupac"].tolist() == COL_LABELS
+    assert po_stupcu["Bonus"].tolist() == [postotak(x) for x in (1, 0.5, 0, 0.25)]
 
 
 def test_bez_odabira_nudi_sve_a_otvara_najnoviju(dashboard_db: Path, run_app: RunApp) -> None:
