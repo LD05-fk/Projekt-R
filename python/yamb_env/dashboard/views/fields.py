@@ -22,10 +22,24 @@ POJMOVI = {
 
 
 def ponuda(runovi: pl.DataFrame) -> dict[int, dict[str, Any]]:
-    """Solo evaluacije odabrane u bočnoj traci, a bez odabira sve."""
+    """Solo evaluacije prema odabiru u bočnoj traci; ako ništa ne odgovara, sve solo."""
     solo = {r["run_id"]: r for r in runovi.iter_rows(named=True) if r["num_players"] == 1}
-    odabrane = {i: solo[i] for i in st.session_state.get("sel_run_ids", []) if i in solo}
-    return odabrane or solo
+    odabir = st.session_state
+    odabrane = {i: solo[i] for i in odabir.get("sel_run_ids", []) if i in solo}
+    if odabrane:
+        return odabrane
+
+    igraci = odabir.get("sel_players", [])
+    generacije = odabir.get("sel_generations", [])
+    s_nedovrsenima = odabir.get("show_unfinished", False)
+    suzene = {
+        i: r
+        for i, r in solo.items()
+        if (not igraci or r["player_name"] in igraci)
+        and (not generacije or r["generation"] in generacije)
+        and (s_nedovrsenima or r["status"] == "finished")
+    }
+    return suzene or solo
 
 
 def nule_po_retku(polja: stats.FieldStats) -> list[tuple[str, float]]:
