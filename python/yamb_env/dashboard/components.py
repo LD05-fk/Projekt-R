@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import plotly.graph_objects as go
@@ -59,6 +59,16 @@ NAJVISE_ISPUNJENIH = 3
 CRTE = ["solid", "8px 4px", "2px 4px", "12px 4px 2px 4px"]
 # Referentne linije: siva koja je čitljiva u svijetloj i tamnoj temi.
 SIVA = "#808080"
+
+# Toplinska mapa iz skice DASH-01-DES: od podloge prema punoj boji.
+PLAVA_SVIJETLA = ["#f3f7fc", "#9dc8f7", "#338ced", "#0e3d7e"]
+PLAVA_TAMNA = ["#232323", "#0f4a96", "#338ced", "#b6d5f8"]
+CRVENA_SVIJETLA = ["#fdf5f4", "#f6b3ae", "#dc5a5a", "#8c1d1d"]
+CRVENA_TAMNA = ["#232323", "#7a2626", "#dc5a5a", "#f8c4c4"]
+# Raspon boja za bodove je stalan, da ista boja znači isto u svakoj evaluaciji.
+NAJVISE_BODOVA = 45.0
+# Max i min su upisane vrijednosti; bodove donosi tek srednji dio.
+REDCI_BEZ_BODOVA = [ROW_LABELS.index("max"), ROW_LABELS.index("min")]
 
 
 def player_label(run: Mapping[str, Any]) -> str:
@@ -340,3 +350,100 @@ def _dodaj_prosjek(graf: go.Figure, df: pl.DataFrame, boja: str, *, s_intervalom
             hovertemplate="%{hovertext}<extra></extra>",
         )
     )
+
+
+def board_heatmap(
+    mean_score: NDArray[np.float64],
+    zero_rate: NDArray[np.float64],
+    *,
+    mode: Literal["mean", "zero"],
+    n: int,
+    tamna: bool = False,
+) -> go.Figure:
+    """Toplinska mapa ploče 14×4: prosječni bodovi ili postotak nula po polju.
+
+    Tablice su oblika [4, 14] (stupac, redak), kao u `stats.FieldStats`. Boju prikaza bira
+    `mode`, a oblačić uvijek ima i bodove i postotak nula.
+    """
+    # Na ploči su retci dolje, a stupci desno, pa se [stupac, redak] zamijeni u [redak, stupac].
+    bodovi = mean_score.T
+    nule = zero_rate.T
+    vrijednosti = bodovi if mode == "mean" else nule
+
+    # Sive ćelije: nema podatka ili (u prikazu bodova) max i min.
+    sivo = np.isnan(vrijednosti)
+    if mode == "mean":
+        sivo[REDCI_BEZ_BODOVA] = True
+        najvise = max(NAJVISE_BODOVA, float(vrijednosti[~sivo].max(initial=0)))
+        ljestvica = PLAVA_TAMNA if tamna else PLAVA_SVIJETLA
+        traka = {"title_text": "bodovi"}
+    else:
+        najvise = 1.0
+        ljestvica = CRVENA_TAMNA if tamna else CRVENA_SVIJETLA
+        traka = {"title_text": "nule", "tickformat": ".0%"}
+
+    natpisi = []
+    oblacici = []
+    for i, redak in enumerate(ROW_LABELS):
+        vrsta = "prosječni upis" if i in REDCI_BEZ_BODOVA else "boda"
+        natpisi.append([fmt(x) if mode == "mean" else postotak(x) for x in vrijednosti[i]])
+        oblacici.append(
+            [
+                f"{stupac} · {redak}<br>{fmt(bodovi[i, j])} {vrsta}, "
+                f"{postotak(nule[i, j])} nula<br>(n = {fmt(n, 0)})"
+                for j, stupac in enumerate(COL_LABELS)
+            ]
+        )
+
+    zajednicko = {
+        "x": COL_LABELS,
+        "y": ROW_LABELS,
+        "texttemplate": "%{text}",
+        "textfont_size": 14,
+        "hovertext": oblacici,
+        "hovertemplate": "%{hovertext}<extra></extra>",
+        "xgap": 2,
+        "ygap": 2,
+    }
+    graf = go.Figure()
+    # Svaku ćeliju crta točno jedan sloj. Ćelija s NaN nema boju, ali bi joj Plotly ipak
+    # ispisao tekst, pa se u drugom sloju tekst isprazni.
+    graf.add_trace(
+        go.Heatmap(
+            z=np.where(sivo, np.nan, vrijednosti),
+            text=np.where(sivo, "", natpisi),
+            zmin=0,
+            zmax=najvise,
+            colorscale=ljestvica,
+            colorbar=traka,
+            **zajednicko,
+        )
+    )
+    siva_podloga = "#303030" if tamna else "#ececec"
+    graf.add_trace(
+        go.Heatmap(
+            z=np.where(sivo, 0.0, np.nan),
+            text=np.where(sivo, natpisi, ""),
+            zmin=0,
+            zmax=1,
+            colorscale=[siva_podloga, siva_podloga],
+            showscale=False,
+            **zajednicko,
+        )
+    )
+    graf.update_layout(
+        height=520,
+        margin={"t": 40, "b": 10},
+        separators=",\u00a0",
+        # Bez "category" bi Plotly oznake 1–6 mogao čitati kao brojeve.
+        yaxis={"type": "category", "autorange": "reversed", "showgrid": False},
+        xaxis={"type": "category", "side": "top", "showgrid": False},
+    )
+    return graf
+
+
+def postotak(udio: float) -> str:
+    """`0.123` kao `"12 %"`; bez podatka `"—"`."""
+    if math.isnan(udio):
+        return "—"
+    return f"{fmt(100 * udio, 0)}\u00a0%"
