@@ -1,17 +1,21 @@
 """Testovi stranice „Usporedba” nad pravom bazom (DASH-05-TEST)."""
 
+import base64
 import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
+from numpy.typing import NDArray
 from streamlit.testing.v1 import AppTest
 from typer.testing import CliRunner
 
 from yamb_env import stats
 from yamb_env.cli import app
-from yamb_env.store import ResultStore
+from yamb_env.store import GameRecord, ResultStore
 
 RunApp = Callable[..., AppTest]
 STRANICA = "views/compare.py"
@@ -37,6 +41,12 @@ def ocekivano(db: Path, run_a: int, run_b: int) -> stats.Comparison:
 def zarez(x: float, oblik: str = ".1f") -> str:
     """Broj ispisan neovisno o kodu stranice: decimalni zarez i pravi minus."""
     return format(x, oblik).replace(".", ",").replace("-", "−")
+
+
+def visine(trag: dict[str, Any]) -> NDArray[np.float64]:
+    """Visine stupaca; Plotly NumPy polja zapisuje kao base64."""
+    y = trag["y"]
+    return np.frombuffer(base64.b64decode(y["bdata"]), dtype=y["dtype"])
 
 
 def natpisi(at: AppTest) -> list[str]:
@@ -69,8 +79,12 @@ def test_bolja_generacija(dashboard_db: Path, run_app: RunApp) -> None:
     razlika, distribucije = [json.loads(g.proto.spec)["data"] for g in at.get("plotly_chart")]
     assert razlika[0]["x"] == list(c.diff_ci95)
     assert razlika[1]["x"] == [c.diff]
-    stupci = [trag["name"] for trag in distribucije if trag["type"] == "bar"]
-    assert stupci == ["test-agent g1 · run 1", "test-agent g2 · run 2"]
+    stupci = [trag for trag in distribucije if trag["type"] == "bar"]
+    assert [trag["name"] for trag in stupci] == ["test-agent g1 · run 1", "test-agent g2 · run 2"]
+    with ResultStore(dashboard_db) as baza:
+        for trag, run_id in zip(stupci, [G1, G2], strict=True):
+            totali = baza.game_totals([run_id])["total"].to_numpy()
+            np.testing.assert_allclose(visine(trag), stats.score_histogram(totali, 10).density)
 
 
 def test_losija_generacija(dashboard_db: Path, run_app: RunApp) -> None:
@@ -133,6 +147,40 @@ def test_zadani_par(
 
     assert not at.exception
     assert (at.selectbox(key="compare_a").value, at.selectbox(key="compare_b").value) == par
+
+
+def test_nudi_samo_solo_evaluacije(
+    kopija_baze: Path, run_app: RunApp, make_records: Callable[[int, int], list[GameRecord]]
+) -> None:
+    # Oba runa su završena i novija od ostalih, pa bi bez filtra postala zadani par.
+    with ResultStore(kopija_baze) as baza:
+        igrac = baza.get_or_create_player("greedy", generation=None, kind="bot", spec="greedy")
+        for vrsta, broj_igraca in [("eval", 2), ("live", 1)]:
+            run_id = baza.start_run(
+                igrac,
+                kind=vrsta,
+                base_seed=5,
+                games_requested=20,
+                sort_dice=True,
+                num_players=broj_igraca,
+            )
+            baza.add_games(run_id, make_records(20, 0))
+            baza.finish_run(run_id, "finished")
+
+    at = run_app(kopija_baze, STRANICA)
+
+    assert not at.exception
+    ponuda = [
+        "random · run 5",
+        "greedy · run 4",
+        "test-agent g3 · run 3",
+        "test-agent g2 · run 2",
+        "test-agent g1 · run 1",
+    ]
+    for kljuc, zadani in [("compare_a", 4), ("compare_b", 5)]:
+        izbornik = at.selectbox(key=kljuc)
+        assert izbornik.options == ponuda
+        assert izbornik.value == zadani
 
 
 def test_manje_od_dvije_zavrsene(tmp_path: Path, run_app: RunApp) -> None:
