@@ -112,3 +112,13 @@ def load_field_stats(key: tuple[float, float], run_id: int) -> stats.FieldStats:
     """
     with ResultStore(db_path()) as baza:
         return stats.field_stats(baza, run_id)
+
+
+@st.cache_data(show_spinner=UCITAVANJE)
+def load_compare(key: tuple[float, float], run_a: int, run_b: int) -> stats.Comparison:
+    """Usporedba runa B s runom A (`stats.compare`).
+
+    Isti run ili run bez dovoljno partija baca `ValueError`.
+    """
+    with ResultStore(db_path()) as baza:
+        return stats.compare(baza, run_a, run_b)
