@@ -9,6 +9,7 @@ Ctrl+C u `add_games`) ovdje se ne ponavlja.
 
 import sqlite3
 from collections.abc import Callable, Iterator
+from importlib import resources
 from pathlib import Path
 
 import numpy as np
@@ -70,7 +71,7 @@ def test_nova_baza_u_novoj_mapi(tmp_path: Path) -> None:
 
     with ResultStore(putanja) as store:
         assert putanja.exists()
-        assert pragma(store, "user_version") == 1
+        assert pragma(store, "user_version") == 2
         assert pragma(store, "journal_mode") == "wal"
         assert pragma(store, "foreign_keys") == 1
         assert pragma(store, "busy_timeout") == 5000
@@ -88,6 +89,31 @@ def test_ponovno_otvaranje_cuva_podatke(tmp_path: Path, make_records: MakeRecord
 
     assert poslije == prije
     assert prije["game_cells"] == 3 * 56
+
+
+def test_nadogradnja_s_verzije_1_cuva_podatke(tmp_path: Path) -> None:
+    putanja = tmp_path / "v1.db"
+    migracija = resources.files("yamb_env.store") / "migrations" / "001_initial.sql"
+    veza = sqlite3.connect(putanja)
+    veza.executescript(migracija.read_text(encoding="utf-8"))
+    veza.executescript("""
+        INSERT INTO players (id, name, kind, spec) VALUES (1, 'greedy', 'bot', 'greedy');
+        INSERT INTO runs (id, player_id, kind, rules_version, env_version)
+            VALUES (1, 1, 'eval', '1', '1');
+        INSERT INTO games (id, run_id, game_index, seed, total) VALUES (1, 1, 0, -1, 600);
+        INSERT INTO game_cells (game_id, col, row, score) VALUES (1, 0, 0, 3);
+        INSERT INTO game_replays VALUES (1, 1, x'0102');
+        PRAGMA user_version = 1;
+    """)
+    prije = {t: veza.execute(f"SELECT * FROM {t}").fetchall() for t in TABLICE}
+    veza.close()
+
+    with ResultStore(putanja) as store:
+        assert pragma(store, "user_version") == 2
+        assert store._db.execute("PRAGMA foreign_key_check").fetchall() == []
+        poslije = {t: store._db.execute(f"SELECT * FROM {t}").fetchall() for t in TABLICE}
+
+    assert poslije == prije
 
 
 def test_baza_novija_od_koda(tmp_path: Path) -> None:
@@ -276,3 +302,75 @@ def test_start_run_odbija_neispravno(store: ResultStore, kind: str, num_players:
 def test_igrac_nepoznate_vrste(store: ResultStore) -> None:
     with pytest.raises(ValueError):
         store.get_or_create_player("x", generation=None, kind="robot", spec="x")
+
+
+# --- turniri i partije više igrača (002) ---
+
+
+@pytest.fixture
+def turnir(store: ResultStore) -> ResultStore:
+    """Baza s tri partije za dvoje: 1 iz turnira, 2 iz runa (`eval --vs`) i 3 čovjekova."""
+    novi_run(store)  # igrač 1, run 1
+    store.get_or_create_player("random", generation=None, kind="bot", spec="random")
+    store._db.executescript("""
+        INSERT INTO tournaments (id, games_per_pairing, base_seed, rules_version)
+            VALUES (1, 10, 0, '1');
+        INSERT INTO matches (id, tournament_id, run_id, match_index, num_players)
+            VALUES (1, 1, NULL, 0, 2), (2, NULL, 1, 0, 2), (3, NULL, NULL, 0, 2);
+        INSERT INTO match_players (match_id, seat, player_id, seed, total, rank)
+            VALUES (1, 0, 1, 7, 600, 1), (1, 1, 2, 7, 200, 2),
+                   (2, 0, 2, 8, 210, 1), (2, 1, 2, 8, 210, 1),
+                   (3, 0, 2, 9, 300, 1), (3, 1, 2, 9, 250, 2);
+        INSERT INTO match_replays VALUES (1, 1, x'01'), (2, 1, x'01'), (3, 1, x'01');
+    """)
+    return store
+
+
+def partije_u(store: ResultStore, tablica: str, stupac: str) -> list[int]:
+    upit = f"SELECT DISTINCT {stupac} FROM {tablica} ORDER BY {stupac}"
+    return [redak[0] for redak in store._db.execute(upit)]
+
+
+@pytest.mark.parametrize(
+    ("brisanje", "ostaje"),
+    [("DELETE FROM tournaments", [2, 3]), ("DELETE FROM runs", [1, 3])],
+)
+def test_brisanje_turnira_ili_runa_brise_njegove_partije(
+    turnir: ResultStore, brisanje: str, ostaje: list[int]
+) -> None:
+    turnir._db.execute(brisanje)
+
+    assert partije_u(turnir, "matches", "id") == ostaje
+    assert partije_u(turnir, "match_players", "match_id") == ostaje
+    assert partije_u(turnir, "match_replays", "match_id") == ostaje
+
+
+def test_igrac_s_partijama_ne_moze_se_obrisati(turnir: ResultStore) -> None:
+    # Kaskada bi ovdje tiho obrisala i rezultate protivnika.
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        turnir._db.execute("DELETE FROM players WHERE id = 1")
+
+
+@pytest.mark.parametrize(
+    "naredba",
+    [
+        "UPDATE tournaments SET format = 'x'",
+        "UPDATE tournaments SET seed_mode = 'rotated'",
+        "UPDATE tournaments SET status = 'x'",
+        "UPDATE matches SET num_players = 1",
+        "UPDATE matches SET num_players = 5",
+        "UPDATE matches SET tournament_id = 1, run_id = 1",
+        "UPDATE match_players SET seat = 4 WHERE seat = 1",
+        "UPDATE match_replays SET sort_dice = 2",
+    ],
+)
+def test_check_u_tablicama_turnira(turnir: ResultStore, naredba: str) -> None:
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        turnir._db.execute(naredba)
+
+
+def test_indeksi_turnira(store: ResultStore) -> None:
+    # Bez indeksa bi upiti i dalje bili točni, samo spori na tisućama partija.
+    upit = "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_match%'"
+    indeksi = {redak[0] for redak in store._db.execute(upit)}
+    assert indeksi == {"ix_matches_tournament", "ix_matches_run", "ix_match_players_player"}
