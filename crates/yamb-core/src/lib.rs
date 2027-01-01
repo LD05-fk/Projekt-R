@@ -7,6 +7,7 @@ pub mod types;
 
 mod batch;
 pub mod bots;
+mod multi;
 mod obs;
 mod replay;
 mod rules;
@@ -16,8 +17,9 @@ pub mod scoring;
 pub mod testing;
 
 pub use batch::{Batch, BatchError, BatchOut, ObsOut};
+pub use multi::{MultiGame, MultiObsDictMut, MultiStepOutcome};
 pub use obs::ObsDictMut;
-pub use replay::{Frame, Replay, replay_frames};
+pub use replay::{Frame, MultiFrame, Replay, replay_frames, replay_match_frames};
 pub use state::GameState;
 pub use types::*;
 /// Verzija pravila; mijenja se samo kad se promijene pravila ili ugovor snimki.
