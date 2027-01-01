@@ -245,6 +245,49 @@ def _dodaj_krivulju(
     )
 
 
+def difference_figure(diff: float, ci: tuple[float, float], boja: str) -> go.Figure:
+    """Razlika prosjeka B − A: točka, crta 95 % CI i okomita linija na nuli."""
+    donja, gornja = ci
+    graf = go.Figure()
+    graf.add_vline(x=0, line_dash="dash", line_color=SIVA, line_width=1.5)
+    graf.add_trace(
+        go.Scatter(
+            x=[donja, gornja],
+            y=[0, 0],
+            mode="lines",
+            line={"color": boja, "width": 4},
+            hoverinfo="skip",
+        )
+    )
+    graf.add_trace(
+        go.Scatter(
+            x=[diff],
+            y=[0],
+            mode="markers",
+            marker={"color": boja, "size": 14},
+            hovertemplate=(
+                f"razlika {fmt(diff)}<br>95 % CI {fmt(donja)} do {fmt(gornja)}<extra></extra>"
+            ),
+        )
+    )
+
+    # Nula je uvijek na grafu, jer o njoj ovisi presuda.
+    najmanje = min(donja, 0.0)
+    najvise = max(gornja, 0.0)
+    rub = max(0.1 * (najvise - najmanje), 1.0)
+    graf.update_layout(
+        height=170,
+        margin={"t": 10, "b": 10},
+        separators=",\u00a0",
+        showlegend=False,
+        xaxis_title="Razlika B − A (bodovi po partiji)",
+        xaxis_range=[najmanje - rub, najvise + rub],
+        xaxis_zeroline=False,
+        yaxis={"visible": False, "range": [-1, 1]},
+    )
+    return graf
+
+
 def progress_figure(df: pl.DataFrame, baselines: pl.DataFrame | None, boja: str) -> go.Figure:
     """Krivulja napretka: pojasevi p10–p90 i 95 % CI, prosjek i referentni botovi.
 
