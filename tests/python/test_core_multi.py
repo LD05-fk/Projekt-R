@@ -48,6 +48,10 @@ def test_cijela_partija() -> None:
         flat = partija.obs_flat(sjedalo)
         assert flat.shape == (constants.MULTI_FLAT_OBS_DIM,)
         assert flat.dtype == np.float32
+        assert ((flat >= 0) & (flat <= 1)).all()
+        np.testing.assert_array_equal(flat[:56], ploca.ravel() >= 0)
+        # Na kraju su sve ploče pune, pa krivo sjedalo otkriva tek rezultat.
+        assert flat[164] * 2448 == pytest.approx(totals[sjedalo], abs=0.01)
 
     with pytest.raises(GameOverError):
         partija.step(1)
