@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 
 from yamb_env import _core, scoring
 from yamb_env.errors import StoreError
-from yamb_env.replay import Replay
+from yamb_env.replay import MultiReplay, Replay
 
 ZADANA_PUTANJA = "results/yamb.db"
 
@@ -35,6 +35,17 @@ class GameRecord:
     rolls: NDArray[np.int8] | None = None  # int8[4, 14], bacanje upisa 1–3
     actions: bytes | None = None  # snimka, 1 bajt po akciji
     train_step: int | None = None
+
+
+@dataclass
+class MatchRecord:
+    """Jedna završena partija 2–4 igrača za `add_matches`; `seats` su redom sjedala."""
+
+    match_index: int
+    seats: list[tuple[int, int, int, int]]  # (player_id, seed, total, rank)
+    actions: bytes | None = None  # snimka: akcije svih igrača redom poteza
+    sort_dice: bool = True
+    round: int | None = None  # kolo knockouta od 1; inače None
 
 
 def u64_u_i64(s: int) -> int:
@@ -193,6 +204,112 @@ class ResultStore:
             "UPDATE runs SET status = ?, finished_at = CURRENT_TIMESTAMP WHERE id = ?",
             (status, run_id),
         )
+
+    def start_tournament(
+        self,
+        *,
+        format: str,
+        games_per_pairing: int,
+        base_seed: int,
+        label: str | None,
+        seed_mode: str = "shared",
+    ) -> int:
+        """Novi turnir 1v1 (`status='running'`); vraća njegov id."""
+        # Neispravan format ili seed_mode odbija CHECK u bazi, a `_sql` to javi kao StoreError.
+        kursor = self._sql(
+            "INSERT INTO tournaments"
+            " (label, format, games_per_pairing, base_seed, seed_mode, rules_version)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                label,
+                format,
+                games_per_pairing,
+                u64_u_i64(base_seed),
+                seed_mode,
+                _core.RULES_VERSION,
+            ),
+        )
+
+        # Kao u start_run: assert je samo zbog mypyja.
+        assert kursor.lastrowid is not None
+        return kursor.lastrowid
+
+    def finish_tournament(self, tournament_id: int, status: str = "finished") -> None:
+        """Završi turnir: `status` i `finished_at = CURRENT_TIMESTAMP`."""
+        if status not in ("finished", "failed"):
+            raise ValueError(f"status mora biti finished ili failed, a ne {status!r}")
+
+        self._sql(
+            "UPDATE tournaments SET status = ?, finished_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (status, tournament_id),
+        )
+
+    def add_matches(
+        self,
+        matches: Sequence[MatchRecord],
+        *,
+        tournament_id: int | None = None,
+        run_id: int | None = None,
+    ) -> None:
+        """Upiši partije više igrača, sve u JEDNOJ transakciji.
+
+        `tournament_id` = turnir (ulazi u ljestvicu), `run_id` = `yamb eval --vs`,
+        oba None = partija čovjeka.
+        """
+        if len(matches) == 0:
+            return
+
+        self._sql("BEGIN")
+        try:
+            retci_igraca = []
+            retci_snimki = []
+            for m in matches:
+                # int(): numpy broj bi SQLite inače spremio kao niz bajtova.
+                kolo = None
+                if m.round is not None:
+                    kolo = int(m.round)
+
+                # Partije idu jedna po jedna jer igrači i snimka trebaju njezin id.
+                kursor = self._db.execute(
+                    "INSERT INTO matches (tournament_id, run_id, match_index, num_players, round)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (tournament_id, run_id, int(m.match_index), len(m.seats), kolo),
+                )
+                match_id = kursor.lastrowid
+
+                for seat, (player_id, seed, total, rank) in enumerate(m.seats):
+                    retci_igraca.append(
+                        (
+                            match_id,
+                            seat,
+                            int(player_id),
+                            u64_u_i64(int(seed)),
+                            int(total),
+                            int(rank),
+                        )
+                    )
+
+                if m.actions is not None:
+                    retci_snimki.append((match_id, int(m.sort_dice), m.actions))
+
+            self._db.executemany(
+                "INSERT INTO match_players (match_id, seat, player_id, seed, total, rank)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                retci_igraca,
+            )
+            self._db.executemany(
+                "INSERT INTO match_replays (match_id, sort_dice, actions) VALUES (?, ?, ?)",
+                retci_snimki,
+            )
+
+            self._db.execute("COMMIT")
+        except BaseException as e:
+            # Kao u add_games: i Ctrl+C mora poništiti transakciju, ali izlazi kakav jest.
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
+            if isinstance(e, Exception):
+                raise StoreError(f"upis partija nije uspio: {e}") from e
+            raise
 
     def add_games(self, run_id: int, games: Sequence[GameRecord]) -> None:
         """Upiši partije jednog poziva u JEDNOJ transakciji (brzina: serije ≥ 500)."""
@@ -450,6 +567,121 @@ class ResultStore:
             "roll": pl.Int64,
         }
         return pl.DataFrame(retci, schema=shema, orient="row")
+
+    def tournaments(self) -> pl.DataFrame:
+        """Svi turniri s brojem partija (`matches`), najnoviji prvi."""
+        shema = {
+            "tournament_id": pl.Int64,
+            "label": pl.String,
+            "format": pl.String,
+            "games_per_pairing": pl.Int64,
+            "base_seed": pl.UInt64,
+            "seed_mode": pl.String,
+            "status": pl.String,
+            "started_at": pl.String,
+            "finished_at": pl.String,
+            "matches": pl.Int64,
+        }
+
+        # LEFT JOIN zadrži i turnir koji još nema nijednu partiju.
+        retci = self._sql(
+            """
+            SELECT t.id, t.label, t.format, t.games_per_pairing, t.base_seed, t.seed_mode,
+                   t.status, t.started_at, t.finished_at, COUNT(m.id)
+            FROM tournaments t
+            LEFT JOIN matches m ON m.tournament_id = t.id
+            GROUP BY t.id
+            ORDER BY t.id DESC
+            """
+        ).fetchall()
+
+        pretvoreni = []
+        for redak in retci:
+            pretvoreni.append((*redak[:4], i64_u_u64(redak[4]), *redak[5:]))
+        return pl.DataFrame(pretvoreni, schema=shema, orient="row")
+
+    def match_results(
+        self,
+        *,
+        tournament_id: int | None = None,
+        run_id: int | None = None,
+        human: bool = False,
+    ) -> pl.DataFrame:
+        """Rezultati partija više igrača, jedan redak po sjedalu.
+
+        Bez filtra vraća samo turnirske partije, jer samo one ulaze u ljestvicu (D58).
+        """
+        broj_filtara = 0
+        uvjet = "m.tournament_id IS NOT NULL"
+        parametri: tuple[int, ...] = ()
+        if tournament_id is not None:
+            broj_filtara += 1
+            uvjet = "m.tournament_id = ?"
+            parametri = (tournament_id,)
+        if run_id is not None:
+            broj_filtara += 1
+            uvjet = "m.run_id = ?"
+            parametri = (run_id,)
+        if human:
+            broj_filtara += 1
+            uvjet = "m.tournament_id IS NULL AND m.run_id IS NULL"
+            parametri = ()
+        if broj_filtara > 1:
+            raise ValueError("zadaj najviše jedan filtar: tournament_id, run_id ili human")
+
+        shema = {
+            "match_id": pl.Int64,
+            "match_index": pl.Int64,
+            "round": pl.Int64,
+            "tournament_id": pl.Int64,
+            "run_id": pl.Int64,
+            "seat": pl.Int64,
+            "player_id": pl.Int64,
+            "player": pl.String,
+            "seed": pl.UInt64,
+            "total": pl.Int64,
+            "rank": pl.Int64,
+        }
+        retci = self._sql(
+            f"""
+            SELECT m.id, m.match_index, m.round, m.tournament_id, m.run_id,
+                   mp.seat, mp.player_id, p.name, p.generation, mp.seed, mp.total, mp.rank
+            FROM matches m
+            JOIN match_players mp ON mp.match_id = m.id
+            JOIN players p ON p.id = mp.player_id
+            WHERE {uvjet}
+            ORDER BY m.id, mp.seat
+            """,
+            parametri,
+        ).fetchall()
+
+        pretvoreni = []
+        for redak in retci:
+            ime, generacija, seed, total, rank = redak[7:]
+            if generacija is not None:
+                ime = f"{ime}#{generacija}"
+            pretvoreni.append((*redak[:7], ime, i64_u_u64(seed), total, rank))
+        return pl.DataFrame(pretvoreni, schema=shema, orient="row")
+
+    def match_replay(self, match_id: int) -> MultiReplay:
+        """Snimka partije više igrača `match_id`."""
+        retci = self._sql(
+            "SELECT seed FROM match_players WHERE match_id = ? ORDER BY seat", (match_id,)
+        ).fetchall()
+        if len(retci) == 0:
+            raise StoreError(f"Partija {match_id} ne postoji")
+
+        snimka = self._sql(
+            "SELECT sort_dice, actions FROM match_replays WHERE match_id = ?", (match_id,)
+        ).fetchone()
+        if snimka is None:
+            raise StoreError(f"Partija {match_id} nema snimku")
+
+        seedovi = []
+        for redak in retci:
+            seedovi.append(i64_u_u64(redak[0]))
+        sort_dice, actions = snimka
+        return MultiReplay(seeds=seedovi, sort_dice=bool(sort_dice), actions=actions)
 
     def replay(self, game_id: int) -> Replay:
         """Snimka partije `game_id`."""
