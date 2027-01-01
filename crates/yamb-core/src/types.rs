@@ -15,6 +15,8 @@ pub const N_CELLS: usize = 56;
 
 /// Ukupna duljina liste brojeva za budućeg agenta
 pub const FLAT_OBS_DIM: usize = 164;
+/// Duljina opažanja više igrača kao vektora: 164 + vlastiti rezultat + 3 protivnika × 3
+pub const MULTI_FLAT_OBS_DIM: usize = 174;
 
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

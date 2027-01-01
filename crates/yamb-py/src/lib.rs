@@ -1,6 +1,6 @@
 //! PyO3 most između `yamb-core` i Python paketa `yamb_env` (modul `yamb_env._core`).
 
-use numpy::ndarray::{Array2, arr0};
+use numpy::ndarray::{Array2, Array3, arr0};
 use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
     PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3,
@@ -9,8 +9,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use yamb_core::{
-    Action, BatchOut, Config, FLAT_OBS_DIM, GameState, N_ACTIONS, N_CELLS, N_COLS, N_DICE, N_ROWS,
-    ObsDictMut, ObsOut, Replay, RewardMode, Row, scoring,
+    Action, BatchOut, Config, FLAT_OBS_DIM, GameState, MULTI_FLAT_OBS_DIM, MultiObsDictMut,
+    N_ACTIONS, N_CELLS, N_COLS, N_DICE, N_ROWS, ObsDictMut, ObsOut, Replay, RewardMode, Row,
+    scoring,
 };
 
 /// Napravi instancu klase `ime_klase` iz `yamb_env.errors` kao `PyErr`.
@@ -46,6 +47,25 @@ fn procitaj_reward_mode(py: Python<'_>, reward_mode: &str) -> PyResult<RewardMod
             format!("neispravan reward_mode '{ostalo}' (dopušteno 'dense' ili 'sparse')"),
         )),
     }
+}
+
+/// Akcija iz Pythona; krivi tip ili broj izvan `u8` je `InvalidActionError`.
+fn procitaj_akciju(py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<u8> {
+    a.extract().map_err(|_| {
+        python_greska(
+            py,
+            "InvalidActionError",
+            format!("neispravna akcija {a} (dopušteno 0-101)"),
+        )
+    })
+}
+
+/// Kopija ploče kao NumPy polje `int16[4, 14]`.
+fn ploca_u_numpy<'py>(py: Python<'py>, ploca: &[[i16; 14]; 4]) -> Bound<'py, PyArray2<i16>> {
+    let polja: Vec<i16> = ploca.iter().flatten().copied().collect();
+    Array2::from_shape_vec((N_COLS, N_ROWS), polja)
+        .expect("ploča ima točno 4 * 14 polja")
+        .into_pyarray(py)
 }
 
 #[pyclass]
@@ -85,14 +105,7 @@ impl Game {
 
     /// Odigraj akciju; vraća `(reward, done)`.
     fn step(&mut self, py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<(i32, bool)> {
-        // bilo koji Python int (i izvan int64) ili krivi tip -> InvalidActionError
-        let a: u8 = a.extract().map_err(|_| {
-            python_greska(
-                py,
-                "InvalidActionError",
-                format!("neispravna akcija {a} (dopušteno 0-101)"),
-            )
-        })?;
+        let a = procitaj_akciju(py, a)?;
         let ishod = self.stanje.step(Action(a)).map_err(|e| u_python(py, e))?;
         Ok((ishod.reward, ishod.done))
     }
@@ -108,10 +121,7 @@ impl Game {
 
     /// Kopija ploče, `int16[4, 14]`; `-1` je prazno polje.
     fn board<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<i16>> {
-        let v: Vec<i16> = self.stanje.board().iter().flatten().copied().collect();
-        Array2::from_shape_vec((4, 14), v)
-            .expect("ploča ima točno 4 * 14 polja")
-            .into_pyarray(py)
+        ploca_u_numpy(py, self.stanje.board())
     }
 
     /// Zbrojevi po stupcu, `int32[4, 5]`: upper, bonus, middle, lower, total.
@@ -455,6 +465,158 @@ impl Batch {
     }
 }
 
+/// Partija 2–4 igrača; nagrada je uvijek dense.
+#[pyclass]
+pub struct MultiGame {
+    jezgra: yamb_core::MultiGame,
+    n: u8, // broj igrača
+}
+
+impl MultiGame {
+    /// Broj sjedala iz Pythona; sjedalo koje ne postoji je `InvalidConfigError`.
+    fn procitaj_sjedalo(&self, py: Python<'_>, seat: &Bound<'_, PyAny>) -> PyResult<u8> {
+        if let Ok(sjedalo) = seat.extract::<u8>()
+            && sjedalo < self.n
+        {
+            return Ok(sjedalo);
+        }
+        let zadnje = self.n - 1;
+        Err(python_greska(
+            py,
+            "InvalidConfigError",
+            format!("sjedalo {seat} ne postoji (dopušteno 0-{zadnje})"),
+        ))
+    }
+}
+
+#[pymethods]
+impl MultiGame {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        num_players: &Bound<'_, PyAny>,
+        seeds: &Bound<'_, PyAny>,
+        sort_dice: bool,
+    ) -> PyResult<MultiGame> {
+        let n: u8 = num_players.extract().map_err(|_| {
+            python_greska(
+                py,
+                "InvalidConfigError",
+                format!("num_players mora biti 2–4, dobiveno {num_players}"),
+            )
+        })?;
+        let seeds: Vec<u64> = seeds.extract().map_err(|_| {
+            python_greska(
+                py,
+                "InvalidConfigError",
+                format!("neispravni seedovi {seeds} (dopušten je popis brojeva 0 do 2^64-1)"),
+            )
+        })?;
+
+        let config = Config {
+            sort_dice,
+            reward_mode: RewardMode::Dense,
+        };
+        let jezgra = yamb_core::MultiGame::new(n, &seeds, config).map_err(|e| u_python(py, e))?;
+        Ok(MultiGame { jezgra, n })
+    }
+
+    fn current_seat(&self) -> u8 {
+        self.jezgra.current_seat()
+    }
+
+    fn is_over(&self) -> bool {
+        self.jezgra.is_over()
+    }
+
+    /// Maska sjedala na potezu, `bool[102]`.
+    fn legal_mask<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<bool>> {
+        PyArray1::from_slice(py, &self.jezgra.legal_mask())
+    }
+
+    /// Odigraj akciju sjedala na potezu; vraća `(seat, reward, done)`.
+    fn step(&mut self, py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<(u8, i32, bool)> {
+        let a = procitaj_akciju(py, a)?;
+        let ishod = self.jezgra.step(Action(a)).map_err(|e| u_python(py, e))?;
+        Ok((ishod.seat, ishod.reward, ishod.done))
+    }
+
+    /// Opažanje sjedala `seat` kao rječnik NumPy polja (nove kopije pri svakom pozivu).
+    fn obs_dict<'py>(
+        &self,
+        py: Python<'py>,
+        seat: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let sjedalo = self.procitaj_sjedalo(py, seat)?;
+        let mut board = [0i16; N_CELLS];
+        let mut dice = [0u8; N_DICE];
+        let (mut roll, mut announced, mut turn) = (0i8, 0i8, 0i16);
+        let (mut totals, mut filled) = ([0i16; 4], [0i16; 4]);
+        let (mut seat, mut num_players) = (0i8, 0i8);
+        self.jezgra.write_obs_dict(
+            sjedalo,
+            MultiObsDictMut {
+                board: &mut board,
+                dice: &mut dice,
+                roll: &mut roll,
+                announced: &mut announced,
+                turn: &mut turn,
+                totals: &mut totals,
+                filled: &mut filled,
+                seat: &mut seat,
+                num_players: &mut num_players,
+            },
+        );
+
+        let board = Array2::from_shape_vec((N_COLS, N_ROWS), board.to_vec())
+            .expect("ploča ima točno 4 * 14 polja");
+
+        let d = PyDict::new(py);
+        d.set_item("board", board.into_pyarray(py))?;
+        d.set_item("dice", PyArray1::from_slice(py, &dice))?;
+        d.set_item("roll", arr0(roll).into_pyarray(py))?;
+        d.set_item("announced", arr0(announced).into_pyarray(py))?;
+        d.set_item("turn", arr0(turn).into_pyarray(py))?;
+        d.set_item("totals", PyArray1::from_slice(py, &totals))?;
+        d.set_item("filled", PyArray1::from_slice(py, &filled))?;
+        d.set_item("seat", arr0(seat).into_pyarray(py))?;
+        d.set_item("num_players", arr0(num_players).into_pyarray(py))?;
+        Ok(d)
+    }
+
+    /// Opažanje sjedala `seat` kao vektor `float32[174]`.
+    fn obs_flat<'py>(
+        &self,
+        py: Python<'py>,
+        seat: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyArray1<f32>>> {
+        let sjedalo = self.procitaj_sjedalo(py, seat)?;
+        let mut v: Vec<f32> = vec![0.0; MULTI_FLAT_OBS_DIM];
+        self.jezgra.write_obs_flat(sjedalo, &mut v);
+        Ok(v.into_pyarray(py))
+    }
+
+    /// Ploča sjedala `seat`, `int16[4, 14]`.
+    fn board<'py>(
+        &self,
+        py: Python<'py>,
+        seat: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyArray2<i16>>> {
+        let sjedalo = self.procitaj_sjedalo(py, seat)?;
+        Ok(ploca_u_numpy(py, self.jezgra.board(sjedalo)))
+    }
+
+    /// Rezultati po sjedalu, `int32[4]` (-1 za nepostojeća).
+    fn totals<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
+        PyArray1::from_slice(py, &self.jezgra.totals())
+    }
+
+    /// Rangovi po sjedalu nakon kraja, `uint8[4]`, inače `None`.
+    fn ranks<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray1<u8>>> {
+        self.jezgra.ranks().map(|r| PyArray1::from_slice(py, &r))
+    }
+}
+
 /// Bodovi za upis kockica `dice` u redak `row`.
 #[pyfunction]
 fn score(row: &Bound<'_, PyAny>, dice: Vec<Bound<'_, PyAny>>) -> PyResult<i16> {
@@ -606,16 +768,88 @@ fn replay_frames<'py>(
     Ok(rjecnici)
 }
 
+/// Indeks prve akcije snimke partije više igrača koja ne prolazi; `None` ako prolaze sve.
+fn indeks_greske_partije(seeds: &[u64], sort_dice: bool, actions: &[u8]) -> Option<usize> {
+    let config = Config {
+        sort_dice,
+        reward_mode: RewardMode::Dense,
+    };
+    let mut partija = yamb_core::MultiGame::new(seeds.len() as u8, seeds, config).ok()?;
+    for (i, &akcija) in actions.iter().enumerate() {
+        if partija.step(Action(akcija)).is_err() {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Reprodukcija snimke partije više igrača: popis okvira (početni + jedan po akciji).
+#[pyfunction]
+fn replay_match_frames<'py>(
+    py: Python<'py>,
+    seeds: Vec<u64>,
+    actions: &[u8],
+    sort_dice: bool,
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    use yamb_core::Error;
+    let okviri = match yamb_core::replay_match_frames(&seeds, sort_dice, actions) {
+        Ok(okviri) => okviri,
+        // Krivi broj igrača ili bajt izvan 0-101 nije pogreška u tijeku partije.
+        Err(e @ (Error::InvalidConfig(_) | Error::InvalidAction(_))) => {
+            return Err(u_python(py, e));
+        }
+        Err(e) => {
+            // Jezgra ne javlja koja je akcija pukla, pa snimku odigramo još jednom i brojimo.
+            let indeks = indeks_greske_partije(&seeds, sort_dice, actions)
+                .expect("ista snimka mora opet puknuti");
+            let poruka = format!("{e} na indeksu {indeks}");
+            return Err(python_greska(py, "ReplayError", poruka));
+        }
+    };
+
+    let n = seeds.len();
+    let mut rjecnici = Vec::with_capacity(okviri.len());
+    for okvir in okviri {
+        let polja: Vec<i16> = okvir.boards[..n]
+            .iter()
+            .flatten()
+            .flatten()
+            .copied()
+            .collect();
+        let boards = Array3::from_shape_vec((n, N_COLS, N_ROWS), polja)
+            .expect("svaka ploča ima točno 4 * 14 polja");
+        let announced: i8 = match okvir.announced {
+            Some(redak) => redak as i8,
+            None => -1,
+        };
+
+        let d = PyDict::new(py);
+        d.set_item("step", okvir.step)?;
+        d.set_item("seat", okvir.seat)?;
+        d.set_item("action", okvir.action)?; // Rust None postaje Python None
+        d.set_item("boards", boards.into_pyarray(py))?;
+        d.set_item("dice", PyArray1::from_slice(py, &okvir.dice))?;
+        d.set_item("roll", okvir.roll)?;
+        d.set_item("announced", announced)?;
+        d.set_item("reward", okvir.reward)?;
+        d.set_item("totals", PyArray1::from_slice(py, &okvir.totals[..n]))?;
+        rjecnici.push(d);
+    }
+    Ok(rjecnici)
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("RULES_VERSION", yamb_core::RULES_VERSION)?;
     m.add_class::<Game>()?;
     m.add_class::<Batch>()?;
+    m.add_class::<MultiGame>()?;
     m.add_function(wrap_pyfunction!(score, m)?)?;
     m.add_function(wrap_pyfunction!(column_totals, m)?)?;
     m.add_function(wrap_pyfunction!(greedy_action, m)?)?;
     m.add_function(wrap_pyfunction!(batch_greedy_into, m)?)?;
     m.add_function(wrap_pyfunction!(replay_frames, m)?)?;
+    m.add_function(wrap_pyfunction!(replay_match_frames, m)?)?;
     Ok(())
 }
